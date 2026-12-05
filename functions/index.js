@@ -9572,11 +9572,9 @@ function buildPayoutCounts(walkSnaps, overnightSnaps, walkerId, { overnightPayou
 //   finished — this walker's ENTIRE payout is blocked rather than pricing
 //   that item at $0 or guessing a rate. `total` is always the sum of
 //   already-stamped item amounts, never a live WALKER_RATES recalculation.
-// - Double-payment protection, two layers: the payment doc's ID is
-//   deterministic (`{walkerId}_{periodStart}`) and written with tx.create()
-//   inside a transaction that first checks it doesn't already exist — a
-//   second generate() for the same walker+period fails loudly, no
-//   duplicate record. Separately, every claimed walk/overnight is re-read
+// - Double-payment protection: payouts are ad hoc, so a walker may have
+//   several per week and the payment ID is unique per generation. Every
+//   claimed walk/overnight is re-read
 //   INSIDE that same transaction (not trusted from the query above) and
 //   stamped with this payment's ID as part of the one atomic commit — if a
 //   concurrent generate() call (same walker, any period) claims one of
@@ -9605,21 +9603,12 @@ async function runGenerateWalkerPayout(adminUid, { walkerId, periodStart, period
   if (!walkerSnap.exists) throw new HttpsError('not-found', 'Walker not found.');
   const walker = walkerSnap.data();
 
-  const paymentId = `${walkerId}_${isoDateStr(periodStartDate)}`;
+  // Payouts are generated ad hoc, so a walker can have several in one week.
+  // The ID is unique per generation (walker + generation date + a random
+  // suffix); double payment is prevented by the per-item payoutId claim in
+  // the transaction below, not by the ID.
+  const paymentId = `${walkerId}_${isoDateStr(new Date())}_${db.collection('walkerPayments').doc().id.slice(0, 6)}`;
   const paymentRef = db.collection('walkerPayments').doc(paymentId);
-
-  // Checked here, before even looking at unclaimed work, so "this period
-  // already has a payout" is ALWAYS a clear, immediate error — never masked
-  // by a "nothing to pay" result just because everything from that period
-  // happens to already be claimed (which would otherwise be indistinguishable
-  // from a walker who genuinely has no outstanding work). Re-checked again
-  // inside the transaction below for genuine concurrent-race protection —
-  // this early check only exists to fail fast with a clean message in the
-  // common, non-racing case.
-  const existingCheck = await paymentRef.get();
-  if (existingCheck.exists) {
-    throw new HttpsError('already-exists', `A payout already exists for this walker and period: ${paymentId}.`);
-  }
 
   const pricing = await import('./walker-pricing.js');
   const { isOvernightPayee, overnightClaimFor } = pricing;
@@ -9668,11 +9657,6 @@ async function runGenerateWalkerPayout(adminUid, { walkerId, periodStart, period
   }
 
   return db.runTransaction(async (tx) => {
-    const existingPayment = await tx.get(paymentRef);
-    if (existingPayment.exists) {
-      throw new HttpsError('already-exists', `A payout already exists for this walker and period: ${paymentId}.`);
-    }
-
     const freshWalks = await Promise.all(unclaimedWalks.map(d => tx.get(d.ref)));
     const freshOvernights = await Promise.all(unclaimedOvernights.map(d => tx.get(d.ref)));
     const stillUnclaimedWalks = freshWalks.filter(s => s.exists && !s.data().payoutId);
@@ -9688,11 +9672,31 @@ async function runGenerateWalkerPayout(adminUid, { walkerId, periodStart, period
     const counts = buildPayoutCounts(stillUnclaimedWalks, stillUnclaimedOvernights, walkerId, pricing);
     const total = items.reduce((sum, i) => sum + i.amount, 0);
 
+    // Label the payout with the dates of the work it actually covers
+    // (earliest walk/stay start through latest walk/stay end, periodEnd
+    // exclusive). The client's week is only the fallback for an empty payout.
+    const toDay = (v) => {
+      if (!v) return null;
+      if (typeof v === 'string') return parseIsoDateStrict(v.slice(0, 10));
+      const d = v.toDate ? v.toDate() : new Date(v);
+      return isNaN(d) ? null : parseIsoDateStrict(isoDateStr(d));
+    };
+    const workDays = [
+      ...stillUnclaimedWalks.map(s => toDay(s.data().date)),
+      ...stillUnclaimedOvernights.flatMap(s => [toDay(s.data().startDate), toDay(s.data().endDate)]),
+    ].filter(Boolean);
+    let labelStart = periodStartDate;
+    let labelEnd = periodEndDate;
+    if (workDays.length) {
+      labelStart = new Date(Math.min(...workDays));
+      labelEnd = new Date(Math.max(...workDays) + 86400000);
+    }
+
     tx.create(paymentRef, {
       walkerId,
       walkerName: walker.name || null,
-      periodStart: Timestamp.fromDate(periodStartDate),
-      periodEnd: Timestamp.fromDate(periodEndDate),
+      periodStart: Timestamp.fromDate(labelStart),
+      periodEnd: Timestamp.fromDate(labelEnd),
       status: 'pending',
       items,
       counts,
