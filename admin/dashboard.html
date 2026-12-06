@@ -7050,6 +7050,7 @@ window.openRequestItem = async (id) => {
       // it stay readable instead of disappearing from the modal.
       ...(item.accessNotes ? [{ label: 'Access Notes', value: item.accessNotes }] : []),
       { label: 'Meet Greet Date/Time', value: item.meetGreetDateTime || '–' },
+      ...(item.heardAbout ? [{ label: 'Heard About Us', value: item.heardAbout }] : []),
       { label: 'Attribution', value: formatAttribution(item.attribution) },
       { label: 'Created At', value: fmtDate(item.createdAt) },
       { label: 'Stripe Customer ID', value: item.stripeCustomerId || '–' },
@@ -7105,6 +7106,7 @@ window.openRequestItem = async (id) => {
       // form, still shown live during review (renderServiceRequestReview),
       // silently disappeared the moment a request was confirmed.
       { label: 'Notes', value: item.notes || '–' },
+      ...(item.heardAbout ? [{ label: 'Heard About Us', value: item.heardAbout }] : []),
       { label: 'Attribution', value: formatAttribution(item.attribution) },
       { label: 'Created At', value: fmtDate(item.createdAt) },
     ];
@@ -7382,7 +7384,7 @@ window.openRequestItem = async (id) => {
         'ownerName', 'email', 'phone', 'address', 'service', 'startDate', 'endDate', 'visitsPerDay',
         'extraPet', 'medication', 'addonExtraPet', 'addonMedication', 'memberName', 'visitSchedule', 'requestedAddOnDropIns', 'requestedIncludedDropIns',
         'meetGreetDateTime', 'estimatedTotal', 'paymentStatus', 'status',
-        'notes', 'attribution', 'createdAt',
+        'notes', 'attribution', 'heardAbout', 'createdAt',
       ]);
     } else if (item.type === 'membership_request' && item.memberId && Array.isArray(item.requestedWalkDays)) {
       // Portal-submitted "Become a Member" request from an existing (Travel-
@@ -7416,7 +7418,7 @@ window.openRequestItem = async (id) => {
       extraHTML = `<hr class="modal-divider"><div style="font-weight:500;font-size:13px;color:var(--navy);margin-bottom:8px;">Pets</div>${renderPetDetailCards(item.dogs)}`;
       extraHTML += buildAdditionalDetailsHTML(item, [
         'ownerName', 'email', 'phone', 'days', 'timeWindow', 'startDate', 'address', 'accessNotes',
-        'meetGreetDateTime', 'attribution', 'createdAt', 'stripeCustomerId', 'paymentMethodStatus',
+        'meetGreetDateTime', 'attribution', 'heardAbout', 'createdAt', 'stripeCustomerId', 'paymentMethodStatus',
       ]);
     } else if ((item.type === 'overnight_request' || item.service === 'overnight' || item.service === 'checkin' || item.type === 'walk_extension') && item.memberId) {
       extraHTML = `<hr class="modal-divider">${renderMemberContextHTML(item.memberId)}`;

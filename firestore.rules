@@ -235,6 +235,18 @@ service cloud.firestore {
       }
 
       // Source: contact.html:224 (submitContact)
+      // "How did you hear about us?" (js/heard-about.js) on the public
+      // request forms: optional, null when skipped, else a short string (one
+      // of the form's choices, or "Other: <their words>"). Listed in
+      // validMembership()/validService() hasOnly() — deploy these rules
+      // BEFORE the pages that send it, or those submits are rejected.
+      function validHeardAbout() {
+        return !('heardAbout' in request.resource.data)
+          || request.resource.data.heardAbout == null
+          || (request.resource.data.heardAbout is string
+              && request.resource.data.heardAbout.size() <= 200);
+      }
+
       function validContact() {
         return request.resource.data.keys().hasOnly(
             ['type', 'name', 'email', 'topic', 'message', 'read', 'createdAt'])
@@ -286,7 +298,7 @@ service cloud.firestore {
         return request.resource.data.keys().hasOnly(
             ['type', 'ownerName', 'email', 'phone', 'address', 'accessNotes',
              'dogs', 'dogName', 'startDate', 'timeWindow', 'days', 'meetGreetDateTime',
-             'referredByCode', 'attribution', 'read', 'createdAt'])
+             'referredByCode', 'attribution', 'heardAbout', 'read', 'createdAt'])
           && validOwnerContact()
           && (!('accessNotes' in request.resource.data)
               || (request.resource.data.accessNotes is string && request.resource.data.accessNotes.size() <= 5000))
@@ -298,6 +310,7 @@ service cloud.firestore {
           && (request.resource.data.referredByCode == null
               || (request.resource.data.referredByCode is string && request.resource.data.referredByCode.size() <= 40))
           && (!('attribution' in request.resource.data) || validAttribution())
+          && validHeardAbout()
           && request.resource.data.dogs is list && request.resource.data.dogs.size() <= 10;
       }
 
@@ -327,7 +340,7 @@ service cloud.firestore {
         return request.resource.data.keys().hasOnly(
             ['type', 'service', 'startDate', 'endDate', 'timeSlot', 'notes', 'visitsPerDay', 'visitSchedule',
              'requestedAddOnDropIns', 'requestedIncludedDropIns', 'extraPet', 'medication', 'dogs', 'ownerName', 'email', 'phone', 'address',
-             'meetGreetDateTime', 'estimatedTotal', 'referredByCode', 'attribution', 'read', 'createdAt'])
+             'meetGreetDateTime', 'estimatedTotal', 'referredByCode', 'attribution', 'heardAbout', 'read', 'createdAt'])
           && validOwnerContact()
           && request.resource.data.notes is string && request.resource.data.notes.size() <= 10000
           // 'service' is a reserved word in the rules language (`service
@@ -358,6 +371,7 @@ service cloud.firestore {
           && (request.resource.data.referredByCode == null
               || (request.resource.data.referredByCode is string && request.resource.data.referredByCode.size() <= 40))
           && (!('attribution' in request.resource.data) || validAttribution())
+          && validHeardAbout()
           && request.resource.data.dogs is list && request.resource.data.dogs.size() <= 10
           // Per-day visit-count override grid (service-request.html's
           // syncReqVisitScheduleRows) — always present, [] when the customer
