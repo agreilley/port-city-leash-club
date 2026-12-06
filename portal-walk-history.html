@@ -442,6 +442,19 @@
 
     .care-tip-done { color: #1A5C30; font-weight: 500; }
 
+    .google-review-prompt {
+      margin-top: 12px;
+      padding: 12px 14px;
+      background: #F4F0EA;
+      border-radius: 6px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #0D1B2A;
+    }
+    .google-review-thanks { font-weight: 500; margin-bottom: 2px; }
+    .google-review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .google-review-actions a.care-btn { text-decoration: none; display: inline-block; }
+
     .tip-options {
       display: flex;
       flex-wrap: wrap;
@@ -670,12 +683,21 @@
     // script) to redraw just the one card that changed, so a single
     // definition can never drift between "what a submitted card looks like"
     // and "what actually gets shown after submitting."
-    function feedbackBlockHtml(r) {
+    //
+    // justSubmitted (only from submitCareFeedback, right after a review
+    // goes through) adds the Google review prompt, so a private portal
+    // review can also help new families find us. It shows for EVERY
+    // rating: asking only happy reviewers ("review gating") is against
+    // Google's policy. Not shown on cards reviewed earlier, so members who
+    // rate every walk don't see the same ask on every card.
+    const GOOGLE_REVIEW_URL = 'https://g.page/r/CfdQ8d4SETedEAI/review';
+    function feedbackBlockHtml(r, opts) {
       if (r.feedback) {
         return '<div class="care-feedback-done">' +
           '<span class="stars-display">' + '★'.repeat(r.feedback.rating) + '☆'.repeat(5 - r.feedback.rating) + '</span>' +
           (r.feedback.comment ? '<div class="report-text" style="margin-top:6px;margin-bottom:0;">' + esc(r.feedback.comment) + '</div>' : '') +
-          '</div>';
+          '</div>' +
+          (opts && opts.justSubmitted ? googleReviewPromptHtml(r) : '');
       }
       return '<div class="care-label">Rate this ' + (r.type === 'walk' ? 'walk' : r.type === 'reservation' ? 'stay' : 'visit') + '</div>' +
         '<div class="star-picker" data-element-id="' + r.elementId + '">' +
@@ -684,6 +706,47 @@
         '<textarea class="feedback-comment" id="comment-' + r.elementId + '" placeholder="Leave a comment (optional)" rows="2"></textarea>' +
         '<button class="care-btn care-btn-primary" onclick="submitCareFeedback(\'' + r.elementId + '\')">Submit Feedback</button>' +
         '<div class="care-status" id="feedback-status-' + r.elementId + '"></div>';
+    }
+
+    function googleReviewPromptHtml(r) {
+      return '<div class="google-review-prompt">' +
+        '<div class="google-review-thanks">Thank you for your review.</div>' +
+        '<div>Would you share it on Google too? It helps others find us.</div>' +
+        '<div class="google-review-actions">' +
+          '<a class="care-btn care-btn-primary" href="' + GOOGLE_REVIEW_URL + '" target="_blank" rel="noopener">Leave a Google Review</a>' +
+          (r.feedback.comment ? '<button type="button" class="care-btn" onclick="copyCareReview(\'' + r.elementId + '\', this)">Copy My Review</button>' : '') +
+        '</div>' +
+      '</div>';
+    }
+
+    // Copies the review text so it can be pasted into Google instead of
+    // retyped. Clipboard access can fail (older browsers, denied
+    // permission); the button just says so and the text stays on screen.
+    function copyCareReview(elementId, btn) {
+      const record = allRecords.find(r => r.elementId === elementId);
+      const comment = record?.feedback?.comment;
+      if (!comment) return;
+      const done = ok => { btn.textContent = ok ? 'Copied' : 'Copy not available'; };
+      // Older fallback: select a hidden textarea and copy it. Works in some
+      // browsers (and embedded webviews) that refuse the Clipboard API.
+      const legacyCopy = () => {
+        const ta = document.createElement('textarea');
+        ta.value = comment;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        ta.remove();
+        done(ok);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(comment).then(() => done(true)).catch(legacyCopy);
+      } else {
+        legacyCopy();
+      }
     }
 
     function tipBlockHtml(r) {
@@ -922,7 +985,7 @@ window.submitCareFeedback = async (elementId) => {
       comment,
     });
     record.feedback = { rating, comment: comment || null };
-    document.getElementById('feedback-' + elementId).innerHTML = feedbackBlockHtml(record);
+    document.getElementById('feedback-' + elementId).innerHTML = feedbackBlockHtml(record, { justSubmitted: true });
   } catch (e) {
     if (statusEl) { statusEl.textContent = e.message; statusEl.style.color = '#C17B6F'; }
     if (btn) { btn.disabled = false; btn.textContent = 'Submit Feedback'; }
