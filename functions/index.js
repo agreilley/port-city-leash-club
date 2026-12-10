@@ -713,6 +713,9 @@ exports.getPaymentHistory = onCall({ secrets: [STRIPE_SECRET_KEY] }, async (requ
   const upcomingSubscription = upcomingInvoice ? {
     description: 'Monthly Membership',
     amountCents: upcomingInvoice.amount_due,
+    // Account/referral credit (Stripe customer balance) the preview already
+    // took off: amount_due is the invoice total minus whatever balance applies.
+    creditAppliedCents: Math.max(0, (upcomingInvoice.total || 0) - (upcomingInvoice.amount_due || 0)),
     date: upcomingInvoice.next_payment_attempt || upcomingInvoice.period_end,
   } : null;
 
