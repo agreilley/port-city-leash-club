@@ -11646,6 +11646,51 @@ async function recordReferralCreditNotice(code, referrerId, referrerData, newMem
   }
 }
 
+// Refer a Friend tab: the friends who signed up with this member's own
+// referral code, and whether each one has earned the member a credit yet.
+// Who signed up comes from each friend's billing doc (referredByCode, set at
+// conversion); credit earned comes from the creditNotices recorded by
+// recordReferralCreditNotice above. First names only — a member doesn't
+// need a friend's full name or contact details.
+// memberId: admin-only, for the read-only portal preview.
+exports.getMyReferrals = onCall({}, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'You must be signed in.');
+  let uid = request.auth.uid;
+  if (request.data?.memberId) {
+    await assertIsAdmin(request.auth);
+    uid = String(request.data.memberId);
+  }
+  const code = (await db.collection('members').doc(uid).get()).data()?.referralCode;
+  if (!code) return { referrals: [] };
+
+  const [billingSnaps, noticeSnaps] = await Promise.all([
+    db.collectionGroup('private').where('referredByCode', '==', code).get(),
+    db.collection('referralCodes').doc(code).collection('creditNotices').get(),
+  ]);
+  const notices = new Map(noticeSnaps.docs.map((d) => [d.id, d.data()]));
+  const friendIds = new Set();
+  billingSnaps.docs.forEach((d) => {
+    const friendId = d.ref.parent.parent?.id;
+    if (d.id === 'billing' && friendId && friendId !== uid) friendIds.add(friendId);
+  });
+  notices.forEach((n, friendId) => friendIds.add(friendId));
+
+  const referrals = (await Promise.all([...friendIds].map(async (friendId) => {
+    const friend = (await db.collection('members').doc(friendId).get()).data();
+    const notice = notices.get(friendId);
+    const firstName = (friend?.name || '').trim().split(/\s+/)[0] || notice?.friendFirstName || null;
+    if (!firstName) return null;
+    return {
+      firstName,
+      creditCents: notice?.amountCents || 0,
+      creditedAt: notice?.createdAt?.toMillis?.() || null,
+    };
+  }))).filter(Boolean);
+  // Credited friends first (newest first), then the ones still pending.
+  referrals.sort((a, b) => (b.creditedAt || 0) - (a.creditedAt || 0) || a.firstName.localeCompare(b.firstName));
+  return { referrals };
+});
+
 exports.onReferralCreditNotice = onDocumentCreated({
   document: 'referralCodes/{code}/creditNotices/{newMemberId}',
   secrets: [RESEND_API_KEY],

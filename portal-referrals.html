@@ -262,10 +262,23 @@
     .invite-status.ok { color: #5c7570; }
     .invite-status.err { color: #C17B6F; }
 
-    /* Credit balance */
+    /* Friends who used your code */
     .info-row {
-      max-width: 360px;
+      max-width: 480px;
     }
+    .referral-list { font-size: 13px; color: #888; }
+    .referral-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding: 10px 0;
+      border-top: 0.5px solid #e5e0d8;
+    }
+    .referral-row:first-child { border-top: none; padding-top: 0; }
+    .referral-name { color: #0D1B2A; font-weight: 500; font-size: 14px; }
+    .referral-status { font-size: 12px; color: #888; text-align: right; }
+    .referral-status.earned { color: #5c7570; font-weight: 500; }
 
     .info-box {
       background: #f9f8f5;
@@ -386,11 +399,13 @@
           </form>
         </div>
 
+        <!-- Friends who signed up with this member's code (getMyReferrals).
+             Unused credit is on the Account page, not here: it isn't only
+             referral credit. -->
         <div class="info-row">
           <div class="info-box">
-            <div class="info-label">Credit Balance</div>
-            <div class="info-value" id="creditBalanceValue">Loading&hellip;</div>
-            <div class="info-sub" id="creditBalanceSub"></div>
+            <div class="info-label">Friends who used your code</div>
+            <div class="referral-list" id="referralList">Loading&hellip;</div>
           </div>
         </div>
 
@@ -503,33 +518,31 @@ document.getElementById('inviteForm').addEventListener('submit', async (e) => {
 let currentReferralCode = null;
 
 
-// hasMonthlyBill (member doc's hasActiveSubscription) picks the wording
-// only — same as the Account page: Stripe-balance credit comes off the
-// monthly bill, booking credit off the next card charge.
-let creditHasMonthlyBill = false;
-async function loadCreditBalance() {
-  const valueEl = document.getElementById('creditBalanceValue');
-  const subEl = document.getElementById('creditBalanceSub');
-  valueEl.textContent = 'Loading…';
-  subEl.innerHTML = '';
+// Friends who signed up with this member's code, and whether each one has
+// earned them their credit yet (credit comes after the friend's first
+// payment — see getMyReferrals in functions/index.js).
+async function loadReferrals() {
+  const listEl = document.getElementById('referralList');
+  listEl.textContent = 'Loading…';
   try {
-    const result = await httpsCallable(functions, 'getMemberCreditBalance')(isPreviewMode ? { memberId: viewedMemberId } : undefined);
-    const cents = result.data?.creditCents || 0;
-    valueEl.textContent = '$' + (cents / 100).toFixed(2);
-    // Framed as applying to the next charge, not as a spendable balance —
-    // there's nothing here for a member to withdraw or transfer.
-    subEl.textContent = cents > 0
-      ? (creditHasMonthlyBill ? 'Comes off your next monthly bill automatically.' : 'Comes off your next charge automatically.')
-      : 'Credit from referrals will show up here.';
+    const { data } = await httpsCallable(functions, 'getMyReferrals')(isPreviewMode ? { memberId: viewedMemberId } : undefined);
+    const referrals = data?.referrals || [];
+    if (!referrals.length) {
+      listEl.textContent = 'No one has used your code yet. When a friend signs up with it, they\'ll show up here.';
+      return;
+    }
+    listEl.innerHTML = referrals.map(r => `<div class="referral-row">
+      <span class="referral-name">${esc(r.firstName)}</span>
+      ${r.creditCents > 0
+        ? `<span class="referral-status earned">You earned $${(r.creditCents / 100).toFixed(2)}</span>`
+        : '<span class="referral-status">Signed up — your credit comes after their first payment</span>'}
+    </div>`).join('');
   } catch (e) {
-    console.error('Failed to load credit balance:', e.message);
-    // Never $0.00 on a failed read — that would read as "you have no
-    // credit" when the truth is just "we couldn't check."
-    valueEl.textContent = 'Unable to load';
-    subEl.innerHTML = 'Couldn\'t load your credit balance right now. <button type="button" class="inline-retry" onclick="retryCreditBalance()">Retry</button>';
+    console.error('Failed to load referrals:', e.message);
+    listEl.innerHTML = 'Couldn\'t load your referrals right now. <button type="button" class="inline-retry" onclick="retryReferrals()">Retry</button>';
   }
 }
-window.retryCreditBalance = () => loadCreditBalance();
+window.retryReferrals = () => loadReferrals();
 
 // If auth never resolves, OR resolves but the members/{uid} lookup inside
 // requireMemberDoc hangs (flaky connection), stop waiting and show a retry
@@ -573,8 +586,7 @@ onAuthStateChanged(auth, async (user) => {
     applyPreviewNav(viewedMemberId, m.name);
     lockPageForPreview();
   }
-  creditHasMonthlyBill = !!m.hasActiveSubscription;
-  loadCreditBalance();
+  loadReferrals();
   try {
     // Sidebar pet summary — same pattern as every other portal page.
     const dogs = m.dogs?.length ? m.dogs : [{ name: m.dogName, breed: m.petBreed, age: m.petAge ? m.petAge + ' years' : '' }];
