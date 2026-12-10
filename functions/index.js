@@ -667,7 +667,13 @@ exports.issueAccountCredit = onCall({ secrets: [STRIPE_SECRET_KEY] }, async (req
 // succeeding still shows as exactly one row here, not three.
 exports.getPaymentHistory = onCall({ secrets: [STRIPE_SECRET_KEY] }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'You must be signed in.');
-  const uid = request.auth.uid;
+  // memberId: admin-only, for the read-only portal preview (same pattern as
+  // getGiftPackages). A member's own call never passes it.
+  let uid = request.auth.uid;
+  if (request.data?.memberId) {
+    await assertIsAdmin(request.auth);
+    uid = String(request.data.memberId);
+  }
 
   const billingSnap = await billingRef(uid).get();
   const stripeCustomerId = billingSnap.data()?.stripeCustomerId;
@@ -11688,7 +11694,13 @@ exports.getMemberCreditBalance = onCall({ secrets: [STRIPE_SECRET_KEY] }, async 
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'You must be signed in.');
   }
-  const uid = request.auth.uid;
+  // memberId: admin-only, for the read-only portal preview (same pattern as
+  // getGiftPackages).
+  let uid = request.auth.uid;
+  if (request.data?.memberId) {
+    await assertIsAdmin(request.auth);
+    uid = String(request.data.memberId);
+  }
   const billingSnap = await billingRef(uid).get();
   const billingData = billingSnap.exists ? billingSnap.data() : {};
 
