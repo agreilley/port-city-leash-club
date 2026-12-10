@@ -554,7 +554,88 @@ exports.adminGetCardOnFile = onCall({ secrets: [STRIPE_SECRET_KEY] }, async (req
   const { memberId } = request.data || {};
   if (!memberId) throw new HttpsError('invalid-argument', 'memberId is required.');
   const stripe = stripeClient(STRIPE_SECRET_KEY.value());
-  return resolveCardOnFile(memberId, stripe);
+  const result = await resolveCardOnFile(memberId, stripe);
+  // The member's unused account credit, for the member modal's Give credit
+  // box. Best-effort: a failure here must not hide the card status.
+  let creditBalance = null;
+  try {
+    creditBalance = await readAccountCreditBalance(stripe, memberId);
+  } catch (e) {
+    console.error(`adminGetCardOnFile: couldn't read credit balance for ${memberId}:`, e.message);
+  }
+  return { ...result, creditBalance };
+});
+
+// Account credit lives in one of two places, matching how the member is
+// charged (same split as issueReferralCredit):
+//   - stripe: a Stripe customer-balance credit. Only Stripe invoices use it,
+//     so it's for members on the monthly subscription — it comes off their
+//     next 1st-of-month bill automatically, and the portal's "next charge"
+//     preview already shows it.
+//   - pending: pendingReferralCredit (dollars) on the billing doc, which
+//     chargeSavedCard takes off the member's next one-off card charge.
+// Returns dollars in each place.
+async function readAccountCreditBalance(stripe, memberId) {
+  const billing = (await billingRef(memberId).get()).data() || {};
+  let stripeCredit = 0;
+  if (billing.stripeCustomerId) {
+    const customer = await stripe.customers.retrieve(billing.stripeCustomerId);
+    // A negative Stripe balance is money the customer has in credit.
+    if (!customer.deleted && customer.balance < 0) stripeCredit = -customer.balance / 100;
+  }
+  return { stripe: stripeCredit, pending: billing.pendingReferralCredit || 0 };
+}
+
+// Admin "Give credit" on the member modal — e.g. a canceled walk that was
+// already billed, credited toward next month instead of refunded. Routed by
+// how the member is billed (see readAccountCreditBalance). requestId comes
+// from the client per click, so a double-click or retry can't credit twice.
+exports.issueAccountCredit = onCall({ secrets: [STRIPE_SECRET_KEY] }, async (request) => {
+  await assertIsAdmin(request.auth);
+  const { memberId, amountDollars, reason, requestId } = request.data || {};
+  if (!memberId || typeof memberId !== 'string') throw new HttpsError('invalid-argument', 'memberId is required.');
+  if (!requestId || typeof requestId !== 'string') throw new HttpsError('invalid-argument', 'requestId is required.');
+  const amountCents = Math.round(Number(amountDollars) * 100);
+  if (!Number.isInteger(amountCents) || amountCents <= 0 || amountCents > 100000) {
+    throw new HttpsError('invalid-argument', 'Enter an amount between $0.01 and $1,000.');
+  }
+  const note = String(reason || '').trim().slice(0, 200);
+
+  const memberSnap = await db.collection('members').doc(memberId).get();
+  if (!memberSnap.exists) throw new HttpsError('not-found', 'Member not found.');
+  const member = memberSnap.data();
+  const billing = (await billingRef(memberId).get()).data() || {};
+  const stripe = stripeClient(STRIPE_SECRET_KEY.value());
+
+  // Server-only log (no client rules match accountCredits/, so it's
+  // admin-SDK only); also what makes a repeated requestId a no-op.
+  const logRef = db.collection('accountCredits').doc(requestId);
+  const existing = await logRef.get();
+  if (existing.exists) {
+    return { method: existing.data().method, duplicate: true, creditBalance: await readAccountCreditBalance(stripe, memberId) };
+  }
+
+  const onSubscription = !!(member.hasActiveSubscription && billing.stripeCustomerId);
+  let method;
+  if (onSubscription) {
+    const description = `Port City Leash Club account credit${note ? ` — ${note}` : ''}`;
+    await stripe.customers.createBalanceTransaction(billing.stripeCustomerId, {
+      amount: -amountCents,
+      currency: 'usd',
+      description,
+      metadata: { memberId, source: 'admin_account_credit' },
+    }, { idempotencyKey: `account-credit-${requestId}` });
+    method = 'stripe';
+  } else {
+    await billingRef(memberId).set({ pendingReferralCredit: FieldValue.increment(amountCents / 100) }, { merge: true });
+    method = 'pending';
+  }
+
+  await logRef.set({
+    memberId, method, amountCents, reason: note,
+    createdAt: FieldValue.serverTimestamp(), createdBy: request.auth.uid,
+  });
+  return { method, creditBalance: await readAccountCreditBalance(stripe, memberId) };
 });
 
 // getPaymentHistory: self-scoped list of the caller's own past payments and

@@ -9923,10 +9923,12 @@ window.openMemberDetail = async (id) => {
   // hiccup, no customer yet) shouldn't block the rest of the modal from
   // rendering — shown as "Couldn't check" rather than thrown.
   let cardOnFileHTML = '<span style="color:var(--text-light);">–</span>';
+  let creditBalance = null;
   try {
     const adminGetCardOnFile = httpsCallable(fns, 'adminGetCardOnFile');
     const res = await adminGetCardOnFile({ memberId: id });
     const card = res.data?.card;
+    creditBalance = res.data?.creditBalance || null;
     cardOnFileHTML = card
       ? `<span class="status-badge active">On File</span> <span style="color:var(--text-mid);">${escapeHtml(card.brand)} •••• ${escapeHtml(card.last4)}, exp ${String(card.expMonth).padStart(2, '0')}/${String(card.expYear).slice(-2)}</span>`
       : '<span class="status-badge unassigned">No Card</span>';
@@ -10145,6 +10147,17 @@ window.openMemberDetail = async (id) => {
         <button class="btn-secondary" style="padding:4px 12px;font-size:12px;white-space:nowrap;" onclick="applyGiftPackageForMember('${member.id}')">Apply Code</button>
       </div>
       <div id="applyGiftPackageResult" style="font-size:12px;margin-top:6px;"></div>
+    </div>
+    <div style="background:var(--sand-light);border-radius:6px;padding:8px 12px;margin-top:4px;margin-bottom:12px;">
+      <div style="font-weight:500;font-size:13px;color:var(--navy);margin-bottom:6px;">Account credit</div>
+      <div id="accountCreditBalance" style="font-size:12px;color:var(--text-mid);margin-bottom:4px;">${accountCreditSummary(creditBalance)}</div>
+      <div style="font-size:11px;color:var(--text-light);margin-bottom:8px;">${member.hasActiveSubscription ? 'Comes off their next monthly bill on the 1st automatically.' : 'Comes off their next card charge automatically.'} Does not refund anything already charged.</div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input type="number" id="accountCreditAmount" placeholder="$" min="0.01" step="0.01" style="width:80px;padding:6px 8px;font-size:13px;border:1px solid var(--border);border-radius:4px;">
+        <input type="text" id="accountCreditReason" placeholder="Reason (e.g. canceled walk Dec 11)" maxlength="200" style="flex:1;min-width:0;padding:6px 8px;font-size:13px;border:1px solid var(--border);border-radius:4px;">
+        <button class="btn-secondary" id="accountCreditBtn" style="padding:4px 12px;font-size:12px;white-space:nowrap;" onclick="giveAccountCredit('${member.id}')">Give credit</button>
+      </div>
+      <div id="accountCreditResult" style="font-size:12px;margin-top:6px;"></div>
     </div>
     ${chargeCurrentMonthHTML}
     ${cancelMembershipHTML}
@@ -10812,6 +10825,43 @@ window.openWalkerDetail = (id) => {
 // Offboarding: blocks the walker's login (Auth disabled + sessions revoked)
 // and marks both walker docs inactive. Nothing is deleted — past walks,
 // Care History, and payouts keep working.
+// creditBalance is { stripe, pending } in dollars from adminGetCardOnFile
+// (see readAccountCreditBalance in functions/index.js), or null if unread.
+function accountCreditSummary(creditBalance) {
+  if (!creditBalance) return '<span style="color:var(--text-light);">Couldn\'t check current credit</span>';
+  const total = (creditBalance.stripe || 0) + (creditBalance.pending || 0);
+  return total > 0 ? `Unused credit: <strong>$${total.toFixed(2)}</strong>` : 'No unused credit';
+}
+
+window.giveAccountCredit = async (memberId) => {
+  const member = allMembers.find(m => m.id === memberId);
+  const amountEl = document.getElementById('accountCreditAmount');
+  const reasonEl = document.getElementById('accountCreditReason');
+  const btn = document.getElementById('accountCreditBtn');
+  const result = document.getElementById('accountCreditResult');
+  const amount = Math.round(Number(amountEl.value) * 100) / 100;
+  if (!(amount > 0)) { result.style.color = 'var(--rust)'; result.textContent = 'Enter an amount.'; return; }
+  const reason = reasonEl.value.trim();
+  if (!confirm(`Give ${member?.name || 'this member'} a $${amount.toFixed(2)} account credit?${reason ? `\n\nReason: ${reason}` : ''}`)) return;
+  btn.disabled = true; btn.textContent = 'Saving…';
+  result.style.color = 'var(--text-mid)'; result.textContent = '';
+  try {
+    const res = await httpsCallable(fns, 'issueAccountCredit')({ memberId, amountDollars: amount, reason, requestId: crypto.randomUUID() });
+    document.getElementById('accountCreditBalance').innerHTML = accountCreditSummary(res.data.creditBalance);
+    result.style.color = 'var(--green)';
+    result.textContent = res.data.method === 'stripe'
+      ? `$${amount.toFixed(2)} credit added. It comes off their next monthly bill.`
+      : `$${amount.toFixed(2)} credit added. It comes off their next card charge.`;
+    amountEl.value = ''; reasonEl.value = '';
+  } catch (e) {
+    console.error('issueAccountCredit failed:', e);
+    result.style.color = 'var(--rust)';
+    result.textContent = `Couldn't add credit: ${e.message}`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Give credit';
+  }
+};
+
 window.deactivateWalker = async (walkerId) => {
   const walker = allWalkers.find(w => w.id === walkerId);
   if (!walker) return;
