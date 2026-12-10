@@ -22,7 +22,7 @@ import { getAuth, initializeAuth, browserLocalPersistence, browserSessionPersist
 import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import { getFunctions } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js';
 
-export const PREVIEW_PAGES = ['portal-dashboard.html', 'portal-account.html', 'portal-referrals.html'];
+export const PREVIEW_PAGES = ['portal-dashboard.html', 'portal-pet-profile.html', 'portal-walk-history.html', 'portal-extras.html', 'portal-referrals.html', 'portal-account.html'];
 export const previewMemberId = new URLSearchParams(location.search).get('memberId');
 
 // { memberId, db, functions } bound to the verified admin's own session, or
@@ -90,17 +90,19 @@ export function applyPreviewNav(memberId, memberName) {
   document.querySelectorAll('.btn-signout').forEach(el => el.setAttribute('disabled', ''));
 }
 
-// For pages that are forms (Account, Refer a Friend): nothing in the main
-// content can be typed into or clicked. Capture phase, so it runs before
-// any inline onclick, including buttons rendered after this call.
-export function lockPageForPreview() {
+// Nothing in the main content can be typed into or clicked. Capture phase,
+// so it runs before any inline onclick, including buttons rendered after
+// this call. allow: a selector for view-only controls that must keep
+// working (e.g. Care History's month filters) — never anything that saves.
+export function lockPageForPreview({ allow = '' } = {}) {
   const main = document.querySelector('.main-content');
   if (!main) return;
-  const disableAll = () => main.querySelectorAll('button, input, select, textarea').forEach(el => { el.disabled = true; });
+  const allowed = (el) => !!allow && !!el.closest?.(allow);
+  const disableAll = () => main.querySelectorAll('button, input, select, textarea').forEach(el => { if (!allowed(el)) el.disabled = true; });
   disableAll();
   new MutationObserver(disableAll).observe(main, { childList: true, subtree: true });
   const block = (e) => {
-    if (!main.contains(e.target)) return;
+    if (!main.contains(e.target) || allowed(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
   };

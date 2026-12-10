@@ -907,6 +907,7 @@ import { initializeFirestore, memoryLocalCache, doc, getDoc, collection, query, 
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js';
 import { showError } from '/js/status.js';
 import { requireMemberDoc, showPortalLoadTimeout } from '/js/portal-guard.js';
+import { previewMemberId, resolveAdminPreview, applyPreviewNav, lockPageForPreview } from '/js/portal-preview.js';
 import { WALK_TIME_SLOT_LABELS } from './time-slots.js';
 import { VISIT_SLOT_LABELS } from './visit-slots.js';
 import { MEMBER_WALK_RATE, SERVICE_PRICES } from './pricing.js';
@@ -921,9 +922,12 @@ const auth = initializeAuth(app, {
 });
 // Firestore already defaults to memory-only cache with no persistence
 // configured; making it explicit documents the choice on purpose.
-const db = initializeFirestore(app, { localCache: memoryLocalCache() });
-const functions = getFunctions(app);
-window.signOutMember = () => signOut(auth).then(() => window.location.href = 'portal-login.html');
+// let: admin preview (js/portal-preview.js) rebinds it to the verified
+// admin's own instance. In preview this page never writes.
+let db = initializeFirestore(app, { localCache: memoryLocalCache() });
+let isPreviewMode = false;
+let functions = getFunctions(app);
+window.signOutMember = () => isPreviewMode ? undefined : signOut(auth).then(() => window.location.href = 'portal-login.html');
 
 // The dollar base a tip's 15/20/25% presets are computed off — the actual
 // adjusted price the member paid, not a list price, wherever that's
@@ -961,6 +965,7 @@ function reservationTipBase(o) {
 // onAuthStateChanged call further down) — one shared global scope across
 // both script tags.
 window.submitCareFeedback = async (elementId) => {
+  if (isPreviewMode) return;
   const record = allRecords.find(r => r.elementId === elementId);
   if (!record) return;
   const picker = document.querySelector('.star-picker[data-element-id="' + elementId + '"]');
@@ -993,6 +998,7 @@ window.submitCareFeedback = async (elementId) => {
 };
 
 async function chargeTip(elementId, amount) {
+  if (isPreviewMode) return; // never charge from the admin preview
   const record = allRecords.find(r => r.elementId === elementId);
   if (!record) return;
   const statusEl = document.getElementById('tip-status-' + elementId);
@@ -1056,13 +1062,25 @@ const authTimeoutId = setTimeout(() => {
 }, 10000);
 
 onAuthStateChanged(auth, async (user) => {
+  let preview = null;
+  if (previewMemberId) {
+    preview = await resolveAdminPreview(cfg);
+    if (preview) { isPreviewMode = true; db = preview.db; functions = preview.functions; }
+    // Not a verified admin — ?memberId= alone changes nothing.
+  }
   // ?next= brings them back here (incl. ?overnight=/?walk= deep links from
   // emails) after signing in, instead of dropping them on the dashboard.
-  if (!user) { authResolved = true; clearTimeout(authTimeoutId); window.location.href = 'portal-login.html?next=' + encodeURIComponent(location.pathname + location.search + location.hash); return; }
-  const m = await requireMemberDoc(db, user.uid);
+  if (!preview && !user) { authResolved = true; clearTimeout(authTimeoutId); window.location.href = 'portal-login.html?next=' + encodeURIComponent(location.pathname + location.search + location.hash); return; }
+  const targetUid = preview ? preview.memberId : user.uid;
+  const m = await requireMemberDoc(db, targetUid);
   authResolved = true;
   clearTimeout(authTimeoutId);
   if (!m) { document.getElementById('walksContainer').innerHTML = ''; return; }
+  if (isPreviewMode) {
+    applyPreviewNav(targetUid, m.name);
+    // Month filters only change what's shown; feedback, tips and stars stay locked.
+    lockPageForPreview({ allow: '.filter-btn' });
+  }
   try {
     const dogs = m.dogs?.length ? m.dogs : [{ name: m.dogName, breed: m.petBreed, age: m.petAge ? m.petAge + ' years' : '' }];
     const names = dogs.map(d => d.name).filter(Boolean);
@@ -1090,8 +1108,8 @@ onAuthStateChanged(auth, async (user) => {
     // members accumulate years of history; this build didn't add that cap,
     // it just didn't make the existing gap any worse.
     const [walksSnap, overnightsSnap] = await Promise.all([
-      getDocs(query(collection(db, 'walks'), where('memberId', '==', user.uid))),
-      getDocs(query(collection(db, 'overnights'), where('memberId', '==', user.uid))),
+      getDocs(query(collection(db, 'walks'), where('memberId', '==', targetUid))),
+      getDocs(query(collection(db, 'overnights'), where('memberId', '==', targetUid))),
     ]);
 
     const walkRecords = walksSnap.docs

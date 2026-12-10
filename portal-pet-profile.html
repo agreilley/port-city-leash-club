@@ -501,6 +501,7 @@ import { initializeAuth, browserLocalPersistence, browserSessionPersistence, inM
 import { initializeFirestore, memoryLocalCache, doc, getDoc, updateDoc, addDoc, collection, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import { showSuccess, showError } from '/js/status.js';
 import { requireMemberDoc, showPortalLoadTimeout } from '/js/portal-guard.js';
+import { previewMemberId, resolveAdminPreview, applyPreviewNav, lockPageForPreview } from '/js/portal-preview.js';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCMP5mj12VkvaOeJ6CXFujycPjwFrD85RM",
@@ -521,7 +522,10 @@ const auth = initializeAuth(app, {
 });
 // Firestore already defaults to memory-only cache with no persistence
 // configured; making it explicit documents the choice on purpose.
-const db = initializeFirestore(app, { localCache: memoryLocalCache() });
+// let: admin preview (js/portal-preview.js) rebinds it to the verified
+// admin's own instance. In preview this page never writes.
+let db = initializeFirestore(app, { localCache: memoryLocalCache() });
+let isPreviewMode = false;
 
 let userId = null;
 let memberData = null;
@@ -540,8 +544,14 @@ const authTimeoutId = setTimeout(() => {
 }, 10000);
 
 onAuthStateChanged(auth, async (user) => {
-  if (!user) { authResolved = true; clearTimeout(authTimeoutId); window.location.href = 'portal-login.html?next=' + encodeURIComponent(location.pathname + location.search + location.hash); return; }
-  userId = user.uid;
+  let preview = null;
+  if (previewMemberId) {
+    preview = await resolveAdminPreview(firebaseConfig);
+    if (preview) { isPreviewMode = true; db = preview.db; }
+    // Not a verified admin — ?memberId= alone changes nothing.
+  }
+  if (!preview && !user) { authResolved = true; clearTimeout(authTimeoutId); window.location.href = 'portal-login.html?next=' + encodeURIComponent(location.pathname + location.search + location.hash); return; }
+  userId = preview ? preview.memberId : user.uid;
   memberData = await requireMemberDoc(db, userId);
   authResolved = true;
   clearTimeout(authTimeoutId);
@@ -551,6 +561,10 @@ onAuthStateChanged(auth, async (user) => {
     ? memberData.dogs.map(d => ({ ...d }))
     : [{ name: memberData.dogName || '', breed: memberData.petBreed || '', age: memberData.petAge ? `${memberData.petAge} years` : '', weight: memberData.petWeight || '', notes: memberData.dogNotes || '', temperament: memberData.temperament || '', walkingPrefs: memberData.walkingPrefs || '', triggers: memberData.triggers || '', medications: memberData.medications || '', allergies: memberData.allergies || '', species: 'Dog', spayed: '', friendlyWithPeople: false, friendlyWithDogs: false, pullsOnLeash: false, takesMedication: false }];
   currentEmergencyContacts = (memberData.emergencyContacts || []).map(c => ({ ...c }));
+  if (isPreviewMode) {
+    applyPreviewNav(userId, memberData.name);
+    lockPageForPreview();
+  }
   renderPage();
 });
 
@@ -841,7 +855,7 @@ function validateVetAndEmergency(vet, contacts) {
 }
 
 window.saveProfile = async () => {
-  if (!userId || !memberData) return;
+  if (!userId || !memberData || isPreviewMode) return;
   const updatedDogs = collectCurrentFormValues();
   const previousDogNames = (memberData.dogs || [{ name: memberData.dogName }]).map(d => d.name).filter(Boolean).sort().join(', ');
   const newDogNames = updatedDogs.map(d => d.name).filter(Boolean).sort().join(', ');
@@ -906,7 +920,7 @@ window.saveProfile = async () => {
   }
 };
 
-window.signOutMember = () => signOut(auth).then(() => window.location.href = 'portal-login.html');
+window.signOutMember = () => isPreviewMode ? undefined : signOut(auth).then(() => window.location.href = 'portal-login.html');
 
   </script>
 

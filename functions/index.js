@@ -706,7 +706,18 @@ exports.getPaymentHistory = onCall({ secrets: [STRIPE_SECRET_KEY] }, async (requ
   // catch-up). $0 PaymentIntents never exist here (chargeCustomerCard skips
   // creating one when a referral credit fully covers a charge), so no
   // filter needed for that case.
-  const oneTimePayments = paymentIntentsResp.data.map((pi) => ({
+  //
+  // Excludes the PaymentIntent behind each subscription invoice — it's the
+  // SAME money as the invoice row above (Stripe labels it "Subscription
+  // update"/"Subscription creation"), so listing it showed every monthly
+  // bill twice. pi.invoice is set on those (API 2024-06-20); the invoice's
+  // own payment_intent is a second check.
+  const invoicePaymentIntentIds = new Set(invoicesResp.data
+    .map((inv) => (typeof inv.payment_intent === 'string' ? inv.payment_intent : inv.payment_intent?.id))
+    .filter(Boolean));
+  const oneTimePayments = paymentIntentsResp.data
+    .filter((pi) => !pi.invoice && !invoicePaymentIntentIds.has(pi.id))
+    .map((pi) => ({
     id: pi.id,
     date: pi.created,
     amountCents: pi.amount,
