@@ -2117,8 +2117,7 @@ function renderSchedule() {
 // current schedule keeps running until then.
 let availDraft = null;
 
-const fmtStartKey = (key) => new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-const fmtStartMonth = (key) => new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long' });
+const fmtStartKey = (key) => new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
 function availabilityMode() {
   if (!walkerDoc) return null;
@@ -2134,7 +2133,7 @@ function renderAvailabilitySetup() {
   const mode = availabilityMode();
   const startKey = mode === 'upcoming' ? walkerDoc.availabilityRequest.effectiveDate : null;
   const bannerText = mode === 'upcoming'
-    ? `<strong>Set your schedule for ${escapeHtml(fmtStartMonth(startKey))}.</strong> Check the hours you're free each day and which nights you can stay over, starting ${escapeHtml(fmtStartKey(startKey))}.`
+    ? `<strong>Set your schedule starting ${escapeHtml(fmtStartKey(startKey))}.</strong> Check the hours you're free each day and which nights you can stay over. This will be your regular weekly schedule going forward.`
     : `<strong>Set your weekly availability.</strong> Tell us which hours you're free each day and which nights you can stay over.`;
   banner.innerHTML = mode ? `
     <div style="background:#FEF3C7;border:1px solid #F3D38A;border-radius:8px;padding:14px 18px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -2156,10 +2155,10 @@ function renderAvailabilitySetup() {
     });
   }
   const intro = mode === 'upcoming'
-    ? `This is your schedule starting <strong>${escapeHtml(fmtStartKey(startKey))}</strong>. It's filled in with your current hours, so just change anything that's different. Each box is one hour, so <strong>7am</strong> means 7–8am. Your current schedule stays the same until ${escapeHtml(fmtStartKey(startKey))}, then this one takes over. After you submit, any changes go through a schedule change request.`
+    ? `This is your regular weekly schedule starting <strong>${escapeHtml(fmtStartKey(startKey))}</strong>. It's filled in with your current hours, so just change anything that's different. Each box is one hour, so <strong>7am</strong> means 7–8am. Your current schedule stays the same until ${escapeHtml(fmtStartKey(startKey))}, then this one takes over. After you submit, any changes go through a schedule change request.`
     : `For each day of the week, tap every hour you're free to work. Each box is one hour, so <strong>7am</strong> means 7–8am. Then check whether you can stay overnight that night. You only fill this out once. After that, send a schedule change request and Alison will update it.`;
   el.innerHTML = `
-    <div class="section-title">${mode === 'upcoming' ? `Your ${escapeHtml(fmtStartMonth(startKey))} Schedule` : 'Set Your Availability'}</div>
+    <div class="section-title">${mode === 'upcoming' ? `Your Schedule Starting ${escapeHtml(fmtStartKey(startKey))}` : 'Set Your Availability'}</div>
     <p style="font-size:13px;color:var(--text-light);margin-bottom:16px;">${intro}</p>
     ${AVAILABILITY_DAYS.map((day, i) => {
       const set = availDraft.hourly[day];
@@ -2180,7 +2179,7 @@ function renderAvailabilitySetup() {
       </div>`;
     }).join('')}
     <div id="availSubmitError" style="color:#C17B6F;font-size:13px;margin:8px 0;display:none;"></div>
-    <button id="availSubmitBtn" onclick="submitAvailability()" style="width:100%;background:var(--navy);color:white;border:none;border-radius:4px;padding:12px;font-size:14px;font-weight:500;font-family:inherit;cursor:pointer;margin-bottom:32px;">${mode === 'upcoming' ? `Submit ${escapeHtml(fmtStartMonth(startKey))} Schedule` : 'Submit Availability'}</button>`;
+    <button id="availSubmitBtn" onclick="submitAvailability()" style="width:100%;background:var(--navy);color:white;border:none;border-radius:4px;padding:12px;font-size:14px;font-weight:500;font-family:inherit;cursor:pointer;margin-bottom:32px;">${mode === 'upcoming' ? 'Submit Schedule' : 'Submit Availability'}</button>`;
 }
 
 window.availToggle = (day, h) => {
@@ -2235,7 +2234,7 @@ window.submitAvailability = async () => {
   } catch (e) {
     errEl.textContent = e.message || 'Something went wrong. Please try again.';
     errEl.style.display = 'block';
-    btn.disabled = false; btn.textContent = upcoming ? `Submit ${fmtStartMonth(startKey)} Schedule` : 'Submit Availability';
+    btn.disabled = false; btn.textContent = upcoming ? 'Submit Schedule' : 'Submit Availability';
   }
 };
 

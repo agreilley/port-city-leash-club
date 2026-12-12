@@ -10069,7 +10069,7 @@ exports.submitUpcomingWalkerAvailability = onCall({}, async (request) => {
     if (!effectiveDate || !/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) {
       throw new HttpsError('failed-precondition', 'Your schedule is already submitted. To change it, send a schedule change request below.');
     }
-    const startLabel = new Date(`${effectiveDate}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+    const startLabel = new Date(`${effectiveDate}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
     const summary = AVAILABILITY_DAYS.map(day => {
       const hours = clean.hourlyAvailability[day];
       const parts = [hours.length ? summarizeHours(hours) : 'Not available', ...(clean.overnightAvailability[day] ? ['overnight OK'] : [])];

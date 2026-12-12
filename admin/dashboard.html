@@ -3842,7 +3842,7 @@ function calendarDotClass(chip) {
 // (functions/index.js). Always targets the 1st of next month.
 function fmtUpcomingStart(key) {
   if (!key) return '?';
-  return new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+  return new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 }
 function nextMonthStartKey() {
   const n = new Date();
@@ -3859,22 +3859,21 @@ function renderAvailabilityRound() {
   const statusEl = document.getElementById('availRoundStatus');
   if (!btn || !statusEl) return;
   const key = nextMonthStartKey();
-  const month = new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long' });
+  const start = new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const active = allWalkers.filter(w => w.status !== 'inactive');
   const inRound = active.filter(w => upcomingRoundState(w)?.key === key);
-  btn.textContent = inRound.length ? `Ask again for ${month} schedule` : `Ask walkers for ${month} schedule`;
+  btn.textContent = inRound.length ? `Ask again for schedule starting ${start}` : `Ask walkers for schedule starting ${start}`;
   btn.style.display = active.length ? '' : 'none';
   if (!inRound.length) { statusEl.style.display = 'none'; return; }
   const done = inRound.filter(w => upcomingRoundState(w).submitted);
   const waiting = active.filter(w => !done.includes(w));
   statusEl.style.display = '';
-  statusEl.innerHTML = `<strong style="color:var(--navy);">${escapeHtml(month)} schedule:</strong> ${done.length} of ${active.length} submitted. Switches on automatically ${escapeHtml(fmtUpcomingStart(key))}.${waiting.length ? ` Waiting on ${escapeHtml(waiting.map(w => w.name || w.id).join(', '))}.` : ''}`;
+  statusEl.innerHTML = `<strong style="color:var(--navy);">New schedule starting ${escapeHtml(start)}:</strong> ${done.length} of ${active.length} submitted. Switches on automatically ${escapeHtml(fmtUpcomingStart(key))}.${waiting.length ? ` Waiting on ${escapeHtml(waiting.map(w => w.name || w.id).join(', '))}.` : ''}`;
 }
 window.requestUpcomingAvailability = async () => {
   const key = nextMonthStartKey();
-  const month = new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long' });
   const targets = allWalkers.filter(w => w.status !== 'inactive' && w.upcomingAvailability?.effectiveDate !== key && w.availabilityRequest?.effectiveDate !== key);
-  if (!targets.length) { alert(`Every active walker has already been asked for their ${month} schedule.`); return; }
+  if (!targets.length) { alert(`Every active walker has already been asked for their schedule starting ${fmtUpcomingStart(key)}.`); return; }
   if (!confirm(`Ask ${targets.length} walker${targets.length === 1 ? '' : 's'} (${targets.map(w => w.name || w.id).join(', ')}) to set their schedule starting ${fmtUpcomingStart(key)}?\n\nThey'll see a banner on their dashboard with the form filled in with their current hours. Their current schedule stays in effect until ${fmtUpcomingStart(key)}, then the new one switches on automatically. No email is sent.`)) return;
   try {
     const batch = writeBatch(db);
