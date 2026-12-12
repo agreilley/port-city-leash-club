@@ -10031,6 +10031,95 @@ exports.submitWalkerAvailability = onCall({}, async (request) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────
+// Upcoming availability round (e.g. "your schedule starting January").
+// Admin asks all active walkers from the Walkers tab, which writes
+// walkers/{id}.availabilityRequest = { effectiveDate: 'YYYY-MM-DD', ... } on
+// both docs. The walker's dashboard shows the form pre-filled with their
+// current hours; submitting lands here and is stored as
+// upcomingAvailability — NOT applied — so the current schedule keeps
+// running until effectiveDate, when applyUpcomingWalkerAvailability below
+// swaps it in. One submission per round, same as the one-time form.
+// ─────────────────────────────────────────────────────────────────────────
+exports.submitUpcomingWalkerAvailability = onCall({}, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Please sign in again.');
+  const uid = request.auth.uid;
+  const uidRef = db.collection('walkers').doc(uid);
+  const uidSnap = await uidRef.get();
+  if (!uidSnap.exists) throw new HttpsError('permission-denied', 'Only walkers can submit availability.');
+  const walker = uidSnap.data();
+  const walkerId = walker.walkerId || uid;
+
+  const { normalizeAvailability, summarizeHours, AVAILABILITY_DAYS, AVAILABILITY_DAY_LABELS } = await import('./walker-availability.js');
+  let clean;
+  try {
+    clean = normalizeAvailability(request.data?.hourlyAvailability, request.data?.overnightAvailability);
+  } catch (e) {
+    throw new HttpsError('invalid-argument', e.message);
+  }
+  if (!AVAILABILITY_DAYS.some(d => clean.hourlyAvailability[d].length || clean.overnightAvailability[d])) {
+    throw new HttpsError('invalid-argument', "You haven't picked any hours or nights yet.");
+  }
+
+  const refs = [uidRef, ...(walkerId !== uid ? [db.collection('walkers').doc(walkerId)] : [])];
+  const submissionRef = db.collection('submissions').doc();
+  let effectiveDate = null;
+  await db.runTransaction(async (tx) => {
+    const snaps = await Promise.all(refs.map(r => tx.get(r)));
+    effectiveDate = snaps.map(s => s.data()?.availabilityRequest?.effectiveDate).find(Boolean) || null;
+    if (!effectiveDate || !/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) {
+      throw new HttpsError('failed-precondition', 'Your schedule is already submitted. To change it, send a schedule change request below.');
+    }
+    const startLabel = new Date(`${effectiveDate}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+    const summary = AVAILABILITY_DAYS.map(day => {
+      const hours = clean.hourlyAvailability[day];
+      const parts = [hours.length ? summarizeHours(hours) : 'Not available', ...(clean.overnightAvailability[day] ? ['overnight OK'] : [])];
+      return `${AVAILABILITY_DAY_LABELS[day]}: ${parts.join(' · ')}`;
+    }).join('\n');
+    const upcoming = { ...clean, effectiveDate, submittedAt: FieldValue.serverTimestamp() };
+    snaps.forEach((snap, i) => {
+      if (snap.exists) tx.update(refs[i], { upcomingAvailability: upcoming, availabilityRequest: FieldValue.delete() });
+    });
+    tx.create(submissionRef, {
+      type: 'walker_schedule_request',
+      requestType: 'upcoming_availability_submitted',
+      walkerId,
+      walkerName: walker.name || null,
+      effectiveDate,
+      message: `New schedule starting ${startLabel} (switches on automatically that day):\n\n${summary}`,
+      status: 'pending',
+      read: false,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return { success: true, effectiveDate, ...clean };
+});
+
+// Just after midnight ET: any walker doc whose upcomingAvailability has
+// reached its effectiveDate gets it swapped in as the live schedule. Each
+// walker's two docs both carry the field, so each is updated on its own.
+exports.applyUpcomingWalkerAvailability = onSchedule({
+  schedule: '5 0 * * *',
+  timeZone: 'America/New_York',
+}, async () => {
+  const { year, monthIndex, day } = easternTodayParts();
+  const todayKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const snap = await db.collection('walkers').where('upcomingAvailability.effectiveDate', '<=', todayKey).get();
+  for (const d of snap.docs) {
+    const u = d.data().upcomingAvailability || {};
+    if (!u.hourlyAvailability || !u.availability) continue;
+    await d.ref.update({
+      hourlyAvailability: u.hourlyAvailability,
+      overnightAvailability: u.overnightAvailability || {},
+      availability: u.availability,
+      availabilityConfirmedAt: FieldValue.serverTimestamp(),
+      availabilitySetBy: 'walker',
+      upcomingAvailability: FieldValue.delete(),
+    });
+    console.log(`applyUpcomingWalkerAvailability: applied ${u.effectiveDate} schedule to walkers/${d.id}`);
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────
 // 10. Email notification for every new request (membership request, service
 //    request, application, contact form, reschedule, pause, tier change,
 //    dog roster update — everything that lands in the admin "Requests"

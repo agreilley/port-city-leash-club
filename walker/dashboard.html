@@ -2087,9 +2087,18 @@ function renderSchedule() {
       }).join('')
     : '';
 
+  // Submitted schedule for an upcoming round, waiting for its start date.
+  const up = walkerDoc.upcomingAvailability;
+  const upcomingHTML = up?.hourlyAvailability ? `<div style="background:white;border:1px solid rgba(0,0,0,0.07);border-radius:8px;padding:14px 18px;margin-top:16px;">
+      <div style="font-size:12px;font-weight:500;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-light);margin-bottom:6px;">Starting ${escapeHtml(fmtStartKey(up.effectiveDate))}</div>
+      ${days.map(d => { const hrs = up.hourlyAvailability[d.key] || []; const night = up.overnightAvailability?.[d.key]; return `<div style="font-size:14px;color:var(--navy);padding:3px 0;">${d.label}: <span style="color:var(--text-light);">${escapeHtml(hrs.length ? summarizeHours(hrs) : (night ? '' : 'Off'))}${night ? `${hrs.length ? ' + ' : ''}Overnight` : ''}</span></div>`; }).join('')}
+    </div>` : '';
+  if (upcomingHTML) container.style.display = '';
+
   container.innerHTML = `
     ${timeOffHTML}
-    <div style="display:grid;gap:8px;">${dayRowsHTML}</div>`;
+    <div style="display:grid;gap:8px;">${dayRowsHTML}</div>
+    ${upcomingHTML}`;
 }
 
 // ── ONE-TIME HOURLY AVAILABILITY ─────────────────────────────────────────────
@@ -2099,27 +2108,59 @@ function renderSchedule() {
 // through submitWalkerAvailability (functions/index.js) — walkers can't
 // write their own walker doc — and is one-time: later changes are a
 // schedule change request that Alison applies from the admin side.
+//
+// Upcoming round: when admin asks for next month's schedule
+// (walkerDoc.availabilityRequest.effectiveDate), the same banner + form
+// come back, pre-filled with the current hours, and submit through
+// submitUpcomingWalkerAvailability instead. That's held as
+// upcomingAvailability and switches on by itself on effectiveDate, so the
+// current schedule keeps running until then.
 let availDraft = null;
+
+const fmtStartKey = (key) => new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+const fmtStartMonth = (key) => new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long' });
+
+function availabilityMode() {
+  if (!walkerDoc) return null;
+  if (walkerDoc.availabilityRequest?.effectiveDate && !walkerDoc.upcomingAvailability) return 'upcoming';
+  if (!walkerDoc.availabilityConfirmedAt) return 'initial';
+  return null;
+}
 
 function renderAvailabilitySetup() {
   const el = document.getElementById('availabilitySetup');
   const banner = document.getElementById('availabilityBanner');
   if (!el || !banner) return;
-  const needed = !!walkerDoc && !walkerDoc.availabilityConfirmedAt;
-  banner.innerHTML = needed ? `
+  const mode = availabilityMode();
+  const startKey = mode === 'upcoming' ? walkerDoc.availabilityRequest.effectiveDate : null;
+  const bannerText = mode === 'upcoming'
+    ? `<strong>Set your schedule for ${escapeHtml(fmtStartMonth(startKey))}.</strong> Check the hours you're free each day and which nights you can stay over, starting ${escapeHtml(fmtStartKey(startKey))}.`
+    : `<strong>Set your weekly availability.</strong> Tell us which hours you're free each day and which nights you can stay over.`;
+  banner.innerHTML = mode ? `
     <div style="background:#FEF3C7;border:1px solid #F3D38A;border-radius:8px;padding:14px 18px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-      <div style="font-size:14px;color:#92400E;"><strong>Set your weekly availability.</strong> Tell us which hours you're free each day and which nights you can stay over.</div>
-      <button onclick="switchView('schedule')" style="background:var(--navy);color:white;border:none;border-radius:4px;padding:8px 16px;font-size:13px;font-family:inherit;cursor:pointer;">Set availability</button>
+      <div style="font-size:14px;color:#92400E;">${bannerText}</div>
+      <button onclick="switchView('schedule')" style="background:var(--navy);color:white;border:none;border-radius:4px;padding:8px 16px;font-size:13px;font-family:inherit;cursor:pointer;">${mode === 'upcoming' ? 'Set schedule' : 'Set availability'}</button>
     </div>` : '';
-  if (!needed) { el.innerHTML = ''; return; }
+  if (!mode) { el.innerHTML = ''; availDraft = null; return; }
 
-  if (!availDraft) {
-    availDraft = { hourly: {}, overnight: {} };
-    AVAILABILITY_DAYS.forEach(d => { availDraft.hourly[d] = new Set(); availDraft.overnight[d] = false; });
+  if (!availDraft || availDraft.mode !== mode) {
+    availDraft = { mode, hourly: {}, overnight: {} };
+    // Upcoming round starts from what they have now, so they only change
+    // what's different. Overnights fall back to the old blanket boolean,
+    // same as renderSchedule's isOvernightDay.
+    const cur = mode === 'upcoming' && walkerDoc.availabilityConfirmedAt ? walkerDoc.hourlyAvailability : null;
+    const curNights = walkerDoc.overnightAvailability || null;
+    AVAILABILITY_DAYS.forEach(d => {
+      availDraft.hourly[d] = new Set(cur?.[d] || []);
+      availDraft.overnight[d] = mode === 'upcoming' ? (curNights ? !!curNights[d] : !!walkerDoc.availableForOvernights) : false;
+    });
   }
+  const intro = mode === 'upcoming'
+    ? `This is your schedule starting <strong>${escapeHtml(fmtStartKey(startKey))}</strong>. It's filled in with your current hours, so just change anything that's different. Each box is one hour, so <strong>7am</strong> means 7–8am. Your current schedule stays the same until ${escapeHtml(fmtStartKey(startKey))}, then this one takes over. After you submit, any changes go through a schedule change request.`
+    : `For each day of the week, tap every hour you're free to work. Each box is one hour, so <strong>7am</strong> means 7–8am. Then check whether you can stay overnight that night. You only fill this out once. After that, send a schedule change request and Alison will update it.`;
   el.innerHTML = `
-    <div class="section-title">Set Your Availability</div>
-    <p style="font-size:13px;color:var(--text-light);margin-bottom:16px;">For each day of the week, tap every hour you're free to work. Each box is one hour, so <strong>7am</strong> means 7–8am. Then check whether you can stay overnight that night. You only fill this out once. After that, send a schedule change request and Alison will update it.</p>
+    <div class="section-title">${mode === 'upcoming' ? `Your ${escapeHtml(fmtStartMonth(startKey))} Schedule` : 'Set Your Availability'}</div>
+    <p style="font-size:13px;color:var(--text-light);margin-bottom:16px;">${intro}</p>
     ${AVAILABILITY_DAYS.map((day, i) => {
       const set = availDraft.hourly[day];
       const prev = AVAILABILITY_DAYS[i - 1];
@@ -2139,7 +2180,7 @@ function renderAvailabilitySetup() {
       </div>`;
     }).join('')}
     <div id="availSubmitError" style="color:#C17B6F;font-size:13px;margin:8px 0;display:none;"></div>
-    <button id="availSubmitBtn" onclick="submitAvailability()" style="width:100%;background:var(--navy);color:white;border:none;border-radius:4px;padding:12px;font-size:14px;font-weight:500;font-family:inherit;cursor:pointer;margin-bottom:32px;">Submit Availability</button>`;
+    <button id="availSubmitBtn" onclick="submitAvailability()" style="width:100%;background:var(--navy);color:white;border:none;border-radius:4px;padding:12px;font-size:14px;font-weight:500;font-family:inherit;cursor:pointer;margin-bottom:32px;">${mode === 'upcoming' ? `Submit ${escapeHtml(fmtStartMonth(startKey))} Schedule` : 'Submit Availability'}</button>`;
 }
 
 window.availToggle = (day, h) => {
@@ -2169,14 +2210,24 @@ window.submitAvailability = async () => {
     const hours = [...availDraft.hourly[d]];
     return `${AVAILABILITY_DAY_LABELS[d]}: ${hours.length ? summarizeHours(hours) : 'Not available'}${availDraft.overnight[d] ? ' + overnight' : ''}`;
   }).join('\n');
-  if (!confirm(`Submit this availability?\n\n${summary}\n\nAfter submitting, changes go through a schedule change request.`)) return;
+  const upcoming = availDraft.mode === 'upcoming';
+  const startKey = upcoming ? walkerDoc.availabilityRequest.effectiveDate : null;
+  const heading = upcoming ? `Submit your schedule starting ${fmtStartKey(startKey)}?` : 'Submit this availability?';
+  if (!confirm(`${heading}\n\n${summary}\n\nAfter submitting, changes go through a schedule change request.`)) return;
 
   btn.disabled = true; btn.textContent = 'Submitting...';
   try {
     const hourlyAvailability = Object.fromEntries(AVAILABILITY_DAYS.map(d => [d, [...availDraft.hourly[d]].sort((a, b) => a - b)]));
-    const res = await httpsCallable(fns, 'submitWalkerAvailability')({ hourlyAvailability, overnightAvailability: availDraft.overnight });
-    const { hourlyAvailability: h, overnightAvailability: o, availability: a } = res.data;
-    walkerDoc = { ...walkerDoc, hourlyAvailability: h, overnightAvailability: o, availability: a, availabilityConfirmedAt: new Date() };
+    if (upcoming) {
+      const res = await httpsCallable(fns, 'submitUpcomingWalkerAvailability')({ hourlyAvailability, overnightAvailability: availDraft.overnight });
+      const { hourlyAvailability: h, overnightAvailability: o, availability: a, effectiveDate } = res.data;
+      const { availabilityRequest, ...rest } = walkerDoc;
+      walkerDoc = { ...rest, upcomingAvailability: { hourlyAvailability: h, overnightAvailability: o, availability: a, effectiveDate } };
+    } else {
+      const res = await httpsCallable(fns, 'submitWalkerAvailability')({ hourlyAvailability, overnightAvailability: availDraft.overnight });
+      const { hourlyAvailability: h, overnightAvailability: o, availability: a } = res.data;
+      walkerDoc = { ...walkerDoc, hourlyAvailability: h, overnightAvailability: o, availability: a, availabilityConfirmedAt: new Date() };
+    }
     availDraft = null;
     renderAvailabilitySetup();
     renderSchedule();
@@ -2184,7 +2235,7 @@ window.submitAvailability = async () => {
   } catch (e) {
     errEl.textContent = e.message || 'Something went wrong. Please try again.';
     errEl.style.display = 'block';
-    btn.disabled = false; btn.textContent = 'Submit Availability';
+    btn.disabled = false; btn.textContent = upcoming ? `Submit ${fmtStartMonth(startKey)} Schedule` : 'Submit Availability';
   }
 };
 

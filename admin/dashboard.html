@@ -681,7 +681,9 @@
         <div class="table-card">
           <div class="table-header">
             <div class="table-title">Walker Team</div>
+            <button class="btn-secondary" id="availRoundBtn" style="font-size:12px;" onclick="requestUpcomingAvailability()"></button>
           </div>
+          <div id="availRoundStatus" style="font-size:12px;color:var(--text-light);padding:0 20px 10px;display:none;"></div>
           <div class="table-scroll">
           <table>
             <thead><tr><th>Name</th><th>Zones</th><th>Walks/Week Target</th><th>Walks This Week</th><th>Status</th><th></th></tr></thead>
@@ -3832,8 +3834,64 @@ function calendarDotClass(chip) {
 }
 
 // ── WALKERS TABLE ─────────────────────────────────────────────────────────────
+// ── UPCOMING AVAILABILITY ROUND ──────────────────────────────────────────────
+// "Ask walkers for their January schedule": puts availabilityRequest on each
+// active walker's two docs. Their dashboard shows the form (pre-filled with
+// current hours); what they submit is held as upcomingAvailability and
+// switched on at effectiveDate by applyUpcomingWalkerAvailability
+// (functions/index.js). Always targets the 1st of next month.
+function fmtUpcomingStart(key) {
+  if (!key) return '?';
+  return new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+}
+function nextMonthStartKey() {
+  const n = new Date();
+  const d = new Date(n.getFullYear(), n.getMonth() + 1, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+}
+function upcomingRoundState(w) {
+  if (w.upcomingAvailability?.effectiveDate) return { key: w.upcomingAvailability.effectiveDate, submitted: true };
+  if (w.availabilityRequest?.effectiveDate) return { key: w.availabilityRequest.effectiveDate, submitted: false };
+  return null;
+}
+function renderAvailabilityRound() {
+  const btn = document.getElementById('availRoundBtn');
+  const statusEl = document.getElementById('availRoundStatus');
+  if (!btn || !statusEl) return;
+  const key = nextMonthStartKey();
+  const month = new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long' });
+  const active = allWalkers.filter(w => w.status !== 'inactive');
+  const inRound = active.filter(w => upcomingRoundState(w)?.key === key);
+  btn.textContent = inRound.length ? `Ask again for ${month} schedule` : `Ask walkers for ${month} schedule`;
+  btn.style.display = active.length ? '' : 'none';
+  if (!inRound.length) { statusEl.style.display = 'none'; return; }
+  const done = inRound.filter(w => upcomingRoundState(w).submitted);
+  const waiting = active.filter(w => !done.includes(w));
+  statusEl.style.display = '';
+  statusEl.innerHTML = `<strong style="color:var(--navy);">${escapeHtml(month)} schedule:</strong> ${done.length} of ${active.length} submitted. Switches on automatically ${escapeHtml(fmtUpcomingStart(key))}.${waiting.length ? ` Waiting on ${escapeHtml(waiting.map(w => w.name || w.id).join(', '))}.` : ''}`;
+}
+window.requestUpcomingAvailability = async () => {
+  const key = nextMonthStartKey();
+  const month = new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'long' });
+  const targets = allWalkers.filter(w => w.status !== 'inactive' && w.upcomingAvailability?.effectiveDate !== key && w.availabilityRequest?.effectiveDate !== key);
+  if (!targets.length) { alert(`Every active walker has already been asked for their ${month} schedule.`); return; }
+  if (!confirm(`Ask ${targets.length} walker${targets.length === 1 ? '' : 's'} (${targets.map(w => w.name || w.id).join(', ')}) to set their schedule starting ${fmtUpcomingStart(key)}?\n\nThey'll see a banner on their dashboard with the form filled in with their current hours. Their current schedule stays in effect until ${fmtUpcomingStart(key)}, then the new one switches on automatically. No email is sent.`)) return;
+  try {
+    const batch = writeBatch(db);
+    const request = { effectiveDate: key, requestedAt: serverTimestamp() };
+    targets.forEach(w => {
+      batch.update(doc(db, 'walkers', w.id), { availabilityRequest: request });
+      if (w.uid && w.uid !== w.id) batch.update(doc(db, 'walkers', w.uid), { availabilityRequest: request });
+    });
+    await batch.commit();
+  } catch (e) {
+    alert(`Couldn't send the request: ${e.message}`);
+  }
+};
+
 function renderWalkersTable() {
   const tbody = document.getElementById('walkersTable');
+  renderAvailabilityRound();
   if (!allWalkers.length) { tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-light);padding:24px;">No walkers yet. Add your first walker above.</td></tr>'; return; }
   const now = new Date(); const weekEnd = new Date(now); weekEnd.setDate(weekEnd.getDate() + 7);
   tbody.innerHTML = allWalkers.map(w => {
@@ -7144,7 +7202,7 @@ window.openRequestItem = async (id) => {
   } else if (item.type === 'walker_schedule_request') {
     fields = [
       { label: 'Walker', value: item.walkerName || '–' },
-      { label: 'Request Type', value: item.requestType === 'time_off' ? 'Time Off' : item.requestType === 'availability_submitted' ? 'Availability Submitted (already applied)' : 'Schedule Change' },
+      { label: 'Request Type', value: item.requestType === 'time_off' ? 'Time Off' : item.requestType === 'availability_submitted' ? 'Availability Submitted (already applied)' : item.requestType === 'upcoming_availability_submitted' ? `New Schedule (starts ${fmtUpcomingStart(item.effectiveDate)}, switches on automatically)` : 'Schedule Change' },
       ...(item.startDate ? [{ label: 'Dates', value: fmtTimeOffEntry({ start: item.startDate, end: item.endDate || item.startDate }) }] : []),
       { label: 'Details', value: item.message || '–' },
       ...(item.timeOffDecision ? [{ label: 'Decision', value: item.timeOffDecision === 'approved' ? 'Approved' : 'Declined' }] : []),
@@ -10791,6 +10849,12 @@ window.openWalkerDetail = (id) => {
     <button class="btn-secondary" style="margin-top:4px;" onclick="openWalkerPortalPreview('${walker.id}')">Preview Walker Portal</button>
     <hr class="modal-divider">
     <div style="font-weight:500;font-size:13px;color:var(--navy);margin-bottom:10px;">Availability</div>
+    ${walker.upcomingAvailability?.hourlyAvailability ? `
+    <div style="font-size:12px;background:#E6EEFB;color:#1E4E8C;border-radius:4px;padding:8px 10px;margin-bottom:10px;line-height:1.6;">
+      <strong>New schedule starting ${escapeHtml(fmtUpcomingStart(walker.upcomingAvailability.effectiveDate))}</strong> (switches on automatically; the grid below is the current one):<br>
+      ${AVAILABILITY_DAYS.map(d => { const hrs = walker.upcomingAvailability.hourlyAvailability[d] || []; const night = walker.upcomingAvailability.overnightAvailability?.[d]; return `${dayLabels[d].slice(0, 3)}: ${escapeHtml(hrs.length ? summarizeHours(hrs) : 'Off')}${night ? ' + overnight' : ''}`; }).join('<br>')}
+    </div>` : walker.availabilityRequest?.effectiveDate ? `
+    <div style="font-size:12px;color:#92400E;background:#FEF3C7;border-radius:4px;padding:6px 8px;margin-bottom:10px;">Asked for their schedule starting ${escapeHtml(fmtUpcomingStart(walker.availabilityRequest.effectiveDate))}; not submitted yet.</div>` : ''}
     ${hourly ? `
     <div style="font-size:12px;color:var(--text-light);margin-bottom:10px;">Hours free each day, 7am–10pm (each box is one hour), plus overnights. ${walker.availabilitySetBy === 'walker' && submittedOn ? `Submitted by ${escapeHtml(walker.name || 'the walker')} ${escapeHtml(submittedOn)}.` : ''}</div>
     ${hourlyGridHTML}
