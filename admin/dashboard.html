@@ -1475,6 +1475,9 @@
       <button class="btn-secondary" onclick="closeModal('requestModal')">Close</button>
       <button class="btn-secondary" id="requestDeclineBtn" style="display:none;color:var(--rust);">Decline</button>
       <button class="btn-secondary" id="requestQuietDeclineBtn" style="display:none;color:var(--rust);" title="Declines the request without emailing the customer">Decline without email</button>
+      <!-- Net-new public service_request only: edit what the customer asked
+           for before the account exists (startPreAccountRequestEdit). -->
+      <button class="btn-secondary" id="requestEditBtn" style="display:none;">Edit request</button>
       <button class="btn-primary" id="requestActionBtn">Convert to Member</button>
     </div>
   </div>
@@ -7545,6 +7548,12 @@ window.openRequestItem = async (id) => {
   // "Decline without email": only for the two request types whose Decline
   // emails the customer (service_request, overnight_request). Hidden on
   // every open; the branches below that wire those declines turn it on.
+  const editBtn = document.getElementById('requestEditBtn');
+  editBtn.style.display = 'none';
+  editBtn.textContent = 'Edit request';
+  editBtn.className = 'btn-secondary';
+  editBtn.disabled = false;
+  editBtn.onclick = null;
   const quietDeclineBtn = document.getElementById('requestQuietDeclineBtn');
   quietDeclineBtn.style.display = 'none';
   quietDeclineBtn.textContent = 'Decline without email';
@@ -7600,7 +7609,11 @@ window.openRequestItem = async (id) => {
     declineBtn.onclick = isMembership
       ? () => declineMembershipRequest(item.id)
       : () => declineServiceRequest(item.id, item);
-    if (!isMembership) showQuietDecline();
+    if (!isMembership) {
+      showQuietDecline();
+      editBtn.style.display = 'block';
+      editBtn.onclick = () => startPreAccountRequestEdit(item.id);
+    }
 
     // Creating the account starts real billing (membership) or is
     // otherwise irreversible enough to warrant the same speed bump
@@ -8418,6 +8431,122 @@ function renderServiceRequestReview(item) {
   wireReviewDateGuard(reviewRecalcService);
   reviewRecalcService();
 }
+
+// ── Edit a public request before its account exists ─────────────────────
+// A net-new public service_request is read-only until Create Account (see
+// the isUnresolvedServiceRequest comment in openRequestItem: the review
+// form's edits used to be thrown away at that step). This is the way to fix
+// what the customer asked for BEFORE that — e.g. an overnight that should be
+// drop-ins — while the meet & greet is still ahead. It reuses the review
+// form for the inputs, but saves straight back onto the request in the same
+// shape service-request.html writes, so Create Account, the review form
+// after it, the lined-up walkers and the calendar's tentative chips all read
+// the corrected request as if the customer had sent it that way.
+//
+// Nothing is sent: onNewSubmission only fires on create, walkers can't read
+// submissions, and the customer's first email is still the booking
+// confirmation at markDatesConfirmed. estimatedTotal is refreshed for the
+// request view only; the real price is set when the dates are confirmed.
+window.startPreAccountRequestEdit = (id) => {
+  const item = allRequests.find(i => i.id === id);
+  if (!item) return;
+  renderServiceRequestReview(item);
+  document.getElementById('requestModalContent').insertAdjacentHTML('afterbegin',
+    `<div style="font-size:12px;color:var(--text-mid);background:var(--sand-light);border-radius:6px;padding:8px 12px;margin-bottom:16px;">Editing what ${escapeHtml(item.ownerName || 'the customer')} asked for. Saving changes the request only. Nobody is emailed, and walkers aren't told.</div>`);
+  const totalLabel = document.getElementById('rev-total-override')?.closest('.form-field')?.querySelector('label');
+  if (totalLabel) totalLabel.textContent = 'Estimated total, shown on the request (the real price is set when you confirm the dates)';
+  document.getElementById('requestMeetGreetGate').style.display = 'none';
+  document.getElementById('requestMgNotes').style.display = 'none';
+  ['requestDeclineBtn', 'requestQuietDeclineBtn', 'requestActionBtn'].forEach(b => { document.getElementById(b).style.display = 'none'; });
+  const editBtn = document.getElementById('requestEditBtn');
+  editBtn.textContent = 'Save changes';
+  editBtn.className = 'btn-primary';
+  editBtn.onclick = () => savePreAccountRequestEdit(id);
+};
+
+window.savePreAccountRequestEdit = async (id) => {
+  const item = allRequests.find(i => i.id === id);
+  if (!item) return;
+  const service = document.getElementById('rev-service').value;
+  const key = resolveServiceKey(service);
+  const isCheckin = key === 'drop-in-visit';
+  const isOvernightStay = key === 'overnight-stay';
+  const startStr = document.getElementById('rev-start').value;
+  const endStr = document.getElementById('rev-end').value || (isOvernightStay ? '' : startStr);
+  if (!startStr || !endStr) { alert('Pick a start and end date.'); return; }
+  if (isOvernightStay ? endStr <= startStr : endStr < startStr) {
+    alert(isOvernightStay ? 'An overnight stay needs an end date after the start date.' : 'The end date can\'t be before the start date.');
+    return;
+  }
+  if (isOvernightStay) {
+    const { placed, nights } = includedVisitTotals();
+    if (placed > nights) {
+      alert(`This stay has ${nights} night${nights === 1 ? '' : 's'}, so it includes ${nights} drop-in visit${nights === 1 ? '' : 's'}, but ${placed} are placed under Included Drop-In Visits. Move the extra to Extra Drop-In Visits.`);
+      return;
+    }
+  }
+  const inRange = (d) => d >= startStr && d <= endStr;
+  const visitSchedule = isCheckin
+    ? Object.entries(_reviewVisitSchedule).filter(([d]) => inRange(d))
+        .map(([date, e]) => ({ date, visits: e.count, slots: e.slots })).sort((a, b) => (a.date < b.date ? -1 : 1))
+    : [];
+  if (isCheckin && !visitSchedule.some(d => d.visits > 0)) { alert('Add at least one visit.'); return; }
+  // Every day of the stay, zeros included — same as the customer's picker,
+  // so a cleared day isn't refilled by the review grid's default later.
+  const requestedIncludedDropIns = isOvernightStay
+    ? Object.entries(_reviewOvernightVisitSchedule).filter(([d]) => inRange(d))
+        .map(([date, e]) => ({ date, visits: e.count, slots: e.count ? e.slots : [] })).sort((a, b) => (a.date < b.date ? -1 : 1))
+    : [];
+  const requestedAddOnDropIns = isOvernightStay ? addOnDropInList().filter(d => inRange(d.date)) : [];
+  const counts = visitSchedule.map(d => d.visits);
+  const isWalk = !isCheckin && !isOvernightStay;
+  const noon = (s) => { const [y, m, d] = s.split('-').map(Number); return Timestamp.fromDate(new Date(y, m - 1, d, 12, 0, 0)); };
+  const totalNum = parseFloat(document.getElementById('rev-total-override').value);
+
+  const updates = {
+    service,
+    startDate: noon(startStr),
+    endDate: noon(endStr),
+    timeSlot: isWalk ? (document.getElementById('rev-timeslot')?.value || null) : null,
+    visitsPerDay: counts.length ? Math.max(1, Math.round(counts.reduce((a, c) => a + c, 0) / counts.length)) : 1,
+    visitSchedule,
+    requestedIncludedDropIns,
+    requestedAddOnDropIns,
+    extraPet: document.getElementById('rev-extra-pet').checked,
+    medication: document.getElementById('rev-medication').checked,
+    estimatedTotal: Number.isFinite(totalNum) && totalNum >= 0 ? totalNum : (item.estimatedTotal || 0),
+  };
+  // Lined-up walkers are kept per day / per night. Drop covers for days or
+  // nights the edited request no longer has, so a stale one can't ride
+  // along onto the booking at confirm (carryOverTentativeWalkers).
+  if (item.tentativeWalkers) {
+    const plan = tentativeStayPlan({ ...item, ...updates });
+    const keep = (map, dates) => Object.fromEntries(Object.entries(map || {}).filter(([d]) => dates.includes(d)));
+    updates.tentativeWalkers = {
+      ...item.tentativeWalkers,
+      days: keep(item.tentativeWalkers.days, plan.days.map(d => d.date)),
+      nights: keep(item.tentativeWalkers.nights, plan.nights),
+    };
+  }
+
+  const editBtn = document.getElementById('requestEditBtn');
+  editBtn.disabled = true; editBtn.textContent = 'Saving…';
+  try {
+    await updateDoc(doc(db, 'submissions', id), { ...updates, adminEditedAt: serverTimestamp() });
+    // Don't wait on the snapshot listener to reopen with the new values.
+    Object.assign(item, updates, { adminEditedAt: Timestamp.now() });
+    editBtn.className = 'btn-secondary';
+    await openRequestItem(id);
+    const msg = document.createElement('div');
+    msg.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2D9E5E;color:white;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:500;z-index:9999;';
+    msg.textContent = 'Request updated';
+    document.body.appendChild(msg);
+    setTimeout(() => msg.remove(), 3000);
+  } catch (e) {
+    editBtn.disabled = false; editBtn.textContent = 'Save changes';
+    alert('Could not save the request: ' + e.message);
+  }
+};
 
 // Keeps "End Date" from disagreeing with "Start Date" in these review
 // modals — portal-request-extras.html guards the member-facing form the
