@@ -502,7 +502,7 @@
   </a>
   <a class="nav-item" data-view="availability" onclick="switchView('availability')">
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1v14M1 8h14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-    Availability
+    Meet and Greets
   </a>
   <hr class="nav-divider">
   <a class="nav-item" data-view="requests" onclick="switchView('requests')">
@@ -826,6 +826,15 @@
             <div id="avUpcomingList" style="padding:0 0 8px;"><div style="padding:16px 20px;font-size:13px;color:var(--text-light);">Loading...</div></div>
           </div>
         </div>
+      </div>
+
+      <!-- Every past meet & greet, newest first (renderAvPast) -->
+      <div class="table-card" style="max-width:1000px;margin-top:24px;">
+        <div class="table-header">
+          <div class="table-title">Previous meet and greets</div>
+          <div id="avPastCount" style="font-size:12px;color:var(--text-light);"></div>
+        </div>
+        <div id="avPastList"><div style="padding:16px 20px;font-size:13px;color:var(--text-light);">Loading...</div></div>
       </div>
     </div>
 
@@ -11369,10 +11378,12 @@ function initAvailability() {
     const changed = Object.keys(next).sort().join() !== Object.keys(mgNotesExist).sort().join();
     mgNotesExist = next;
     if (changed && avSelectedDate) avSelectDate(avSelectedDate);
+    if (changed) renderAvPast();
   });
   // Watch submissions for meet & greet bookings
   onSnapshot(collection(db, 'submissions'), snap => {
     avBookings = {};
+    avPast = collectPastMeetGreets(snap.docs);
     snap.forEach(d => {
       const data = d.data();
       if (!data.meetGreetDateTime) return;
@@ -11395,8 +11406,77 @@ function initAvailability() {
     });
     renderAvCalendar();
     renderAvUpcoming();
+    renderAvPast();
     if (avSelectedDate) avSelectDate(avSelectedDate);
   });
+}
+
+// ── PREVIOUS MEET & GREETS ──
+// Every meet & greet whose date has passed, whatever happened to it. Unlike
+// avBookings this keeps declined requests and canceled meet & greets (the
+// cancel clears meetGreetDateTime and moves it to meetGreetCanceledDateTime).
+// A '+ Add meet & greet' placeholder that was linked to a real request is
+// skipped: the request it was linked to now carries the same date.
+let avPast = [];
+function collectPastMeetGreets(docs) {
+  const now = new Date();
+  const out = [];
+  docs.forEach(d => {
+    const data = d.data();
+    const canceled = !data.meetGreetDateTime && !!data.meetGreetCanceledDateTime;
+    const when = data.meetGreetDateTime || data.meetGreetCanceledDateTime;
+    if (!when) return;
+    const [dateStr, ...rest] = when.split(' ');
+    const slot = rest.join(' ');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+    const at = new Date(dateStr + 'T00:00:00');
+    if (slot) at.setMinutes(slotToMins(slot));
+    if (at >= now) return;
+    let outcome, tone;
+    if (canceled) { outcome = 'Meet and greet canceled'; tone = 'red'; }
+    else if (data.meetGreetCompletedAt) { outcome = 'Met'; tone = 'green'; }
+    else if (['declined', 'cancelled', 'canceled'].includes(data.status)) { outcome = 'Request declined'; tone = 'red'; }
+    else if (data.type === 'meet_greet') { outcome = 'No request yet'; tone = 'grey'; }
+    else if (data.status === 'confirmed') { outcome = 'Request confirmed'; tone = 'green'; }
+    else { outcome = 'Not marked met'; tone = 'amber'; }
+    out.push({
+      id: d.id, dateStr, slot, at, outcome, tone,
+      name: data.ownerName || data.name || 'Unknown',
+      kind: data.type === 'membership_request'
+        ? 'Membership'
+        : data.type === 'meet_greet' ? 'Meet and greet only'
+        : (SERVICE_PRICES[resolveServiceKey(data.service)]?.name || data.service || 'Request'),
+    });
+  });
+  return out.sort((a, b) => b.at - a.at);
+}
+
+function renderAvPast() {
+  const container = document.getElementById('avPastList');
+  if (!container) return;
+  document.getElementById('avPastCount').textContent = avPast.length ? `${avPast.length} total` : '';
+  if (!avPast.length) { container.innerHTML = '<div style="padding:16px 20px;font-size:13px;color:var(--text-light);">No previous meet and greets yet.</div>'; return; }
+  const tones = {
+    green: 'color:var(--green);background:var(--green-light);',
+    red: 'color:#991B1B;background:#FEE2E2;',
+    amber: 'color:#92400E;background:#FEF3C7;',
+    grey: 'color:var(--text-light);background:rgba(0,0,0,0.05);',
+  };
+  container.innerHTML = avPast.map(m => {
+    const date = new Date(m.dateStr + 'T00:00:00');
+    const label = date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid rgba(0,0,0,0.05);font-size:13px;">
+      <div style="min-width:0;">
+        <div style="font-weight:500;color:var(--navy);">${escapeHtml(m.name)}</div>
+        <div style="font-size:12px;color:var(--text-light);">${label}${m.slot ? ' · ' + escapeHtml(m.slot) : ''} · ${escapeHtml(m.kind)}</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <span style="${tones[m.tone]}border-radius:10px;padding:2px 10px;font-size:11px;font-weight:500;">${m.outcome}</span>
+        <button class="btn-sm" onclick="mgNotesOpen('${m.id}')" title="Private notes for this meet and greet">${mgNotesExist[m.id] ? '📝 Notes' : 'Notes'}</button>
+        <button class="btn-sm" onclick="openRequestItem('${m.id}')">Open</button>
+      </div>
+    </div>`;
+  }).join('');
 }
 
 function renderAvCalendar() {
@@ -12300,7 +12380,7 @@ window.avSelectDate = avSelectDate;
 
 
 
-const viewTitles = { giftpackages: 'Gift Packages', overview: 'Overview', calendar: 'Walk Calendar', walkers: 'Walkers', payouts: 'Payouts', revenue: 'Revenue', members: 'Members', availability: 'Meet & Greet Availability', requests: 'Requests', reviews: 'Reviews', referrals: 'Referral Codes', events: 'Puppies & Pilates', conversations: 'Messages', emaillog: 'Email Log' };
+const viewTitles = { giftpackages: 'Gift Packages', overview: 'Overview', calendar: 'Walk Calendar', walkers: 'Walkers', payouts: 'Payouts', revenue: 'Revenue', members: 'Members', availability: 'Meet and Greets', requests: 'Requests', reviews: 'Reviews', referrals: 'Referral Codes', events: 'Puppies & Pilates', conversations: 'Messages', emaillog: 'Email Log' };
 window.toggleSidebar = (force) => {
   const sidebar = document.getElementById('sidebar');
   const overlay = document.getElementById('sidebarOverlay');
@@ -12350,6 +12430,7 @@ window.switchView = (view) => {
     } else {
       renderAvCalendar();
       renderAvUpcoming();
+      renderAvPast();
     }
   }
 
