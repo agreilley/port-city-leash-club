@@ -34,6 +34,7 @@ const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, FieldPath, Timestamp } = require('firebase-admin/firestore');
 const { sendEmail, RESEND_API_KEY, ADMIN_EMAIL } = require('./lib/email');
+const { buildMeetGreetIcs } = require('./lib/meet-greet-ics');
 
 initializeApp();
 const db = getFirestore();
@@ -4455,6 +4456,80 @@ exports.sendMeetGreetReminders = onSchedule({
     else console.error(`sendMeetGreetReminders: submissions/${doc.id} failed: ${result.error}`);
   }
   if (sent || lateSelfBooked) console.log(`sendMeetGreetReminders: sent or already sent ${sent}, skipped late self-booked ${lateSelfBooked}`);
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// 3c-ii-c. Meet & greet calendar feed: a private link Alison's Apple Calendar
+//    subscribes to. Calendar re-fetches it on its own schedule, so new meet &
+//    greets appear, rescheduled ones move, and canceled or declined ones drop
+//    off without anything here having to push to Apple.
+//
+//    Calendar apps can't sign in, so the long random token in the link is the
+//    only thing protecting client names, addresses, and phone numbers. It
+//    lives in system/meetGreetCalendar, which has no client-readable rule;
+//    only an admin can fetch the link (getMeetGreetCalendarLink), and
+//    reset: true replaces the token so an old link stops working.
+// ─────────────────────────────────────────────────────────────────────────
+const meetGreetCalendarRef = () => db.collection('system').doc('meetGreetCalendar');
+
+exports.getMeetGreetCalendarLink = onCall(async (request) => {
+  await assertIsAdmin(request.auth);
+  const reset = request.data?.reset === true;
+  // In a transaction so two tabs opening this at once can't each make a
+  // token, leaving one of them showing a dead link.
+  const token = await db.runTransaction(async (tx) => {
+    const existing = (await tx.get(meetGreetCalendarRef())).data()?.token;
+    if (existing && !reset) return existing;
+    const created = crypto.randomBytes(32).toString('hex');
+    tx.set(meetGreetCalendarRef(), { token: created, createdAt: FieldValue.serverTimestamp() });
+    return created;
+  });
+  const project = process.env.GCLOUD_PROJECT;
+  return { url: `https://us-central1-${project}.cloudfunctions.net/meetGreetCalendar?t=${token}` };
+});
+
+exports.meetGreetCalendar = onRequest(async (req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(405).send('');
+  const given = typeof req.query.t === 'string' ? req.query.t : '';
+  if (!/^[a-f0-9]{64}$/.test(given)) return res.status(404).send('Not found');
+  const token = (await meetGreetCalendarRef().get()).data()?.token;
+  if (!token || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token))) return res.status(404).send('Not found');
+
+  // Every dated meet & greet, past ones included, so they stay on the calendar
+  // as history. A canceled or linked-away one has meetGreetDateTime '' and
+  // isn't matched.
+  const snap = await db.collection('submissions').where('meetGreetDateTime', '>=', '2').get();
+  const { SERVICE_PRICES, resolveServiceKey } = await import('./pricing.js');
+  const events = [];
+  for (const doc of snap.docs) {
+    const sub = doc.data();
+    // Same closed statuses the reminder skips, except one that already
+    // happened stays put if the request is declined afterward.
+    if (['declined', 'cancelled', 'canceled'].includes(sub.status) && !sub.meetGreetCompletedAt) continue;
+    const meetGreet = parseMeetGreetDateTime(sub.meetGreetDateTime);
+    const startsAt = meetGreet && meetGreetStartsAt(meetGreet.dateStr, meetGreet.slot);
+    if (!startsAt || Number.isNaN(startsAt.getTime())) {
+      console.error(`meetGreetCalendar: submissions/${doc.id} has an unreadable meetGreetDateTime, left off the calendar`);
+      continue;
+    }
+    const petNames = (Array.isArray(sub.dogs) ? sub.dogs.map((d) => d && d.name) : [sub.dogName]).filter(Boolean);
+    events.push({
+      id: doc.id,
+      startsAt,
+      updatedAt: doc.updateTime.toDate(),
+      name: sub.ownerName || sub.name || 'Unknown',
+      petNames,
+      kind: sub.type === 'membership_request' ? 'Membership'
+        : sub.type === 'meet_greet' ? null
+        : SERVICE_PRICES[resolveServiceKey(sub.service)]?.name || sub.service || null,
+      phone: sub.phone || null,
+      email: sub.email || null,
+      address: sub.address || null,
+    });
+  }
+  res.set('Content-Type', 'text/calendar; charset=utf-8');
+  res.set('Cache-Control', 'private, no-store');
+  return res.status(200).send(buildMeetGreetIcs(events));
 });
 
 // ─────────────────────────────────────────────────────────────────────────

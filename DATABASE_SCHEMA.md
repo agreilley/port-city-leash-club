@@ -431,13 +431,21 @@ Populated by two paths: Twilio SMS/MMS webhooks (real-time), and `gmailSyncPoll`
 
 ### 8. `system`
 
-A single fixed document, `system/gmailAuth`, holding the Gmail OAuth connection state for the shared `hello@` inbox integration:
+`system/gmailAuth` holds the Gmail OAuth connection state for the shared `hello@` inbox integration:
 ```
 {
   refreshToken: string
   connectedAt: timestamp
   lastSyncedAt: timestamp   // updated at the end of every successful gmailSyncPoll run —
                              // the fastest way to confirm that scheduled function is healthy
+}
+```
+
+`system/meetGreetCalendar` holds the token in the private Apple Calendar link (`meetGreetCalendar` function). Server-only, no client-readable rule:
+```
+{
+  token: string             // 64 hex characters; replacing it kills the old link
+  createdAt: timestamp
 }
 ```
 

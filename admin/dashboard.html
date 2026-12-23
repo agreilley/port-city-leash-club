@@ -793,6 +793,7 @@
             <div class="table-title">Meet & Greet Availability</div>
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
               <div style="font-size:12px;color:var(--text-light);">Click a date to add or edit time slots</div>
+              <button class="btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="mgCalOpen()">Apple Calendar</button>
               <button class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="mgAddOpen()">+ Add meet &amp; greet</button>
             </div>
           </div>
@@ -1521,6 +1522,29 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- APPLE CALENDAR MODAL — the private feed link (getMeetGreetCalendarLink)
+     that Apple Calendar subscribes to. -->
+<div class="modal-overlay" id="mgCalModal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('mgCalModal')">×</button>
+    <div class="modal-title">Meet &amp; Greets in Apple Calendar</div>
+    <div style="font-size:13px;line-height:1.6;color:var(--navy);">
+      <p style="margin:0 0 12px;">Set this up once. After that, new meet &amp; greets show up on their own, rescheduled ones move, and canceled ones disappear.</p>
+      <ol style="margin:0 0 16px;padding-left:20px;">
+        <li>On your Mac, click <strong>Open in Apple Calendar</strong>, then <strong>Subscribe</strong>.</li>
+        <li>For <strong>Location</strong>, choose <strong>iCloud</strong> so it shows on your iPhone too.</li>
+        <li>For <strong>Auto-refresh</strong>, choose <strong>Every 5 minutes</strong>.</li>
+      </ol>
+    </div>
+    <div id="mgCalStatus" style="font-size:13px;color:var(--text-light);margin-bottom:12px;"></div>
+    <div style="font-size:12px;color:var(--text-light);">Keep this link private. Anyone who has it can see client names, addresses, and phone numbers. <a href="#" onclick="mgCalReset(); return false;" style="color:inherit;">Replace the link</a></div>
+    <div style="margin-top:20px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+      <button class="btn-secondary" id="mgCalCopyBtn" onclick="mgCalCopy()" disabled>Copy link</button>
+      <button class="btn-primary" id="mgCalOpenBtn" onclick="mgCalSubscribe()" disabled>Open in Apple Calendar</button>
     </div>
   </div>
 </div>
@@ -12187,6 +12211,42 @@ window.mgSchedSave = async (submissionId) => {
 // customer email, dispatchSubmissionEmail has no case for this type).
 // Stays 'pending' in Requests until linked to their real request
 // (mgLinkSave → 'resolved') or closed (mgPlaceholderClose → 'declined').
+// ── Apple Calendar link ──────────────────────────────────────────────
+let mgCalUrl = '';
+async function mgCalLoad(reset) {
+  const status = document.getElementById('mgCalStatus');
+  const buttons = ['mgCalCopyBtn', 'mgCalOpenBtn'].map(id => document.getElementById(id));
+  mgCalUrl = '';
+  buttons.forEach(b => { b.disabled = true; });
+  status.textContent = 'Getting your link...';
+  try {
+    const { data } = await httpsCallable(fns, 'getMeetGreetCalendarLink')({ reset });
+    mgCalUrl = data.url;
+    buttons.forEach(b => { b.disabled = false; });
+    status.textContent = reset ? 'New link ready. Subscribe again with this one, and delete the old calendar.' : '';
+  } catch (e) {
+    status.textContent = 'Could not get the link: ' + (e.message || 'unknown error');
+  }
+}
+window.mgCalOpen = () => {
+  document.getElementById('mgCalModal').classList.add('open');
+  mgCalLoad(false);
+};
+// webcal:// is what makes the browser hand the link to Calendar.
+window.mgCalSubscribe = () => { if (mgCalUrl) window.location.href = mgCalUrl.replace(/^https:/, 'webcal:'); };
+window.mgCalCopy = async () => {
+  const status = document.getElementById('mgCalStatus');
+  try {
+    await navigator.clipboard.writeText(mgCalUrl);
+    status.textContent = 'Link copied.';
+  } catch (e) {
+    status.textContent = 'Could not copy: ' + e.message;
+  }
+};
+window.mgCalReset = () => {
+  if (confirm('Replace the link?\n\nThe current one stops working, so the calendar you already added will stop updating until you subscribe again.')) mgCalLoad(true);
+};
+
 window.mgAddOpen = () => {
   if (!window._avInit) { window._avInit = true; initAvailability(); }
   ['mga-name', 'mga-phone', 'mga-address', 'mga-email', 'mga-notes'].forEach(id => { document.getElementById(id).value = ''; });
