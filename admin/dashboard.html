@@ -1219,6 +1219,28 @@
   </div>
 </div>
 
+<!-- EDIT MEMBER ADDRESS MODAL — opened from the member detail modal's
+     Address row (openEditMemberAddress). -->
+<div class="modal-overlay" id="editMemberAddressModal">
+  <div class="modal-box" style="width:480px;">
+    <button class="modal-close" onclick="closeModal('editMemberAddressModal')">×</button>
+    <div class="modal-title">Edit Address</div>
+    <div id="ema-name" style="font-size:13px;color:var(--text-light);margin-bottom:14px;"></div>
+    <div class="form-field" style="margin-bottom:12px;"><label>Street address</label><input type="text" id="ema-address-street" placeholder="123 Forest Hills Dr" autocomplete="off"></div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px;">
+      <div class="form-field"><label>Apt / unit</label><input type="text" id="ema-address-unit" autocomplete="off"></div>
+      <div class="form-field"><label>City</label><input type="text" id="ema-address-city" placeholder="Wilmington" autocomplete="off"></div>
+      <div class="form-field"><label>ZIP</label><input type="text" id="ema-address-zip" placeholder="28401" inputmode="numeric" maxlength="10" autocomplete="off"></div>
+    </div>
+    <div style="font-size:12px;color:var(--text-light);margin-bottom:12px;">Their walkers and their own portal will show the new address. They aren't notified.</div>
+    <div id="ema-error" style="color:var(--rust);font-size:13px;margin-bottom:12px;display:none;"></div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn-primary" style="flex:1;" id="ema-save" onclick="saveMemberAddress()">Save</button>
+      <button class="btn-secondary" onclick="closeModal('editMemberAddressModal')">Cancel</button>
+    </div>
+  </div>
+</div>
+
 <!-- REFERRAL CODE DETAIL MODAL (read-only) -->
 <div class="modal-overlay" id="referralCodeDetailModal">
   <div class="modal">
@@ -10123,10 +10145,9 @@ window.openAddWalkerModal = (prefill, submissionId) => {
   document.getElementById('aw-zones').value = prefill?.neighborhood || '';
   document.getElementById('addWalkerModal').classList.add('open');
 };
-// Read-only, except for the dedicated Vet & Emergency Contacts editor
-// (openEditVetEmergency) — every other field here still has no save path;
-// corrections happen directly in Firestore for now. See POST_LAUNCH_TODO.md
-// for the broader gap (no edit path exists for core member fields at all).
+// Mostly read-only: address (openEditMemberAddress), assigned walker, notes,
+// pets, and vet & emergency contacts have editors. Name, email, and phone still
+// have no save path here — see POST_LAUNCH_TODO.md.
 window.saveMemberWalker = async (memberId, sel) => {
   const walkerId = sel.value || '';
   sel.disabled = true;
@@ -10194,7 +10215,7 @@ window.openMemberDetail = async (id) => {
     { label: 'Name', value: member.name || '–' },
     { label: 'Email', value: member.email || '–' },
     { label: 'Phone', value: member.phone || '–' },
-    { label: 'Address', value: member.address || '–', html: addressLinkHtml(member.address) },
+    { label: 'Address', value: '', html: `${addressLinkHtml(member.address) || '–'} <button class="btn-secondary" style="padding:2px 10px;font-size:12px;margin-left:6px;" onclick="openEditMemberAddress('${member.id}')">${member.address ? 'Edit' : 'Add'}</button>` },
     // Set by the member themselves via portal-pet-profile.html's Home Access
     // card — never shown anywhere in admin before this, so a member filling
     // these in had no way for staff to actually see them without going into
@@ -10799,6 +10820,52 @@ window.resendBookingConfirmation = async (recordType, id) => {
     alert(`Couldn't resend the confirmation email: ${e.message}`);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Resend Email'; }
+  }
+};
+
+// ── EDIT MEMBER ADDRESS ───────────────────────────────────────────────────
+let editingAddressMemberId = null;
+
+window.openEditMemberAddress = (id) => {
+  const member = allMembers.find(m => m.id === id);
+  if (!member) return;
+  editingAddressMemberId = id;
+  document.getElementById('ema-name').textContent = member.name || '';
+  fillHomeAddress('ema-address', member.address);
+  document.getElementById('ema-error').style.display = 'none';
+  document.getElementById('editMemberAddressModal').classList.add('open');
+  document.getElementById('ema-address-street').focus();
+};
+
+window.saveMemberAddress = async () => {
+  const id = editingAddressMemberId;
+  if (!id) return;
+  const errEl = document.getElementById('ema-error');
+  const btn = document.getElementById('ema-save');
+  errEl.style.display = 'none';
+  const home = readHomeAddress('ema-address');
+  if (home.error) {
+    errEl.textContent = home.error;
+    errEl.style.display = 'block';
+    home.field.focus();
+    return;
+  }
+  const member = allMembers.find(m => m.id === id);
+  // Nothing changed: just close, rather than writing the same address back.
+  if (home.address === (member?.address || '')) { closeModal('editMemberAddressModal'); return; }
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    await updateDoc(doc(db, 'members', id), { address: home.address });
+    // The members listener may have swapped allMembers while this saved.
+    const current = allMembers.find(m => m.id === id);
+    if (current) current.address = home.address;
+    closeModal('editMemberAddressModal');
+    openMemberDetail(id);
+  } catch (e) {
+    errEl.textContent = `Couldn't save: ${e.message}`;
+    errEl.style.display = 'block';
+  } finally {
+    btn.disabled = false; btn.textContent = 'Save';
   }
 };
 
