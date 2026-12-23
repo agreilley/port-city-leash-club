@@ -10,6 +10,11 @@
 
 const DEFAULT_DURATION_MS = 30 * 60 * 1000;
 
+// Reminders on every event: 1 day and 1 hour before (Alison, 2026-12-23).
+// Apple Calendar drops these unless "Remove: Alerts" is unchecked in the
+// subscribed calendar's Get Info.
+const REMINDERS = ['-P1D', '-PT1H'];
+
 // Form text goes straight into the file, so newlines and separators have to be
 // escaped or a stray one would break (or inject into) the calendar.
 function escapeIcsText(value) {
@@ -76,6 +81,14 @@ function buildMeetGreetIcs(events) {
     );
     if (e.address) lines.push(`LOCATION:${escapeIcsText(e.address)}`);
     if (details) lines.push(`DESCRIPTION:${escapeIcsText(details)}`);
+    REMINDERS.forEach((trigger, i) => lines.push(
+      'BEGIN:VALARM',
+      `UID:${e.id}-reminder-${i + 1}@portcityleashclub.com`,
+      'ACTION:DISPLAY',
+      `TRIGGER:${trigger}`,
+      `DESCRIPTION:${escapeIcsText(`Meet & greet: ${e.name}`)}`,
+      'END:VALARM',
+    ));
     lines.push('END:VEVENT');
   }
   lines.push('END:VCALENDAR');
