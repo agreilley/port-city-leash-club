@@ -277,7 +277,7 @@
 
 <script type="module">
   import { createVisitTimePicker } from '/js/visit-time-picker.js';
-  import { SERVICE_PRICES, calculateServiceTotal, calculateDropInScheduleTotal, calculateAddOnDropInTotal, calculateHolidaySurcharge, HOLIDAY_RATE_PERCENT, applyTravelDiscount, isTravelDiscountService } from './pricing.js';
+  import { SERVICE_PRICES, calculateServiceTotal, estimateDateRange, calculateDropInScheduleTotal, calculateAddOnDropInTotal, calculateHolidaySurcharge, HOLIDAY_RATE_PERCENT, applyTravelDiscount, isTravelDiscountService } from './pricing.js';
   import { createCreditPreview, creditLines, money } from '/js/portal-credits.js';
   import { WALK_TIME_SLOTS, WALK_TIME_SLOT_LABELS, WALK_TIME_SLOT_RANGES } from './time-slots.js';
   import { showSuccess, showError } from '/js/status.js';
@@ -453,10 +453,12 @@
       overnightPicker.sync(start, end);
     }
     // The picker is the only source of visit counts now — this is the
-    // sole branch for check-in; the else branch only runs for overnight or
-    // before both dates are picked.
-    const scheduleActive = isCheckin && dropInPicker.schedule().length > 0;
+    // branch for check-in once a visit time is picked; the else branch runs
+    // for overnight, or before any visit time is picked.
+    const scheduleActive = isCheckin && dropInPicker.total() > 0;
 
+    // Dates in but no visit times picked yet: still one visit.
+    const range = estimateDateRange(service, start, isCheckin && !scheduleActive ? '' : end);
     let total, breakdown, days, totalVisits;
     if (scheduleActive) {
       ({ total, breakdown, days, totalVisits } = calculateDropInScheduleTotal({
@@ -464,9 +466,9 @@
       }));
     } else {
       ({ total, breakdown, days } = calculateServiceTotal({
-        serviceKey: service, startDate: start, endDate: end, visitsPerDay: 1, extraPet, medication,
+        serviceKey: service, ...range, visitsPerDay: 1, extraPet, medication,
       }));
-      totalVisits = null;
+      totalVisits = isCheckin ? days : null;
     }
     const extras = calculateAddOnDropInTotal({ addOnDropIns: service === 'overnight' ? overnightPicker.split().extras : [] });
     total += extras.total;
@@ -479,7 +481,7 @@
     total = ff.total;
     // Holiday rate (pricing.js) — pet sitting on holiday dates only.
     const holiday = calculateHolidaySurcharge({
-      serviceKey: service, startDate: start, endDate: end,
+      serviceKey: service, ...range,
       dropInSchedule: scheduleActive ? dropInPicker.counts() : null, visitsPerDay: 1,
       addOnDropIns: service === 'overnight' ? overnightPicker.split().extras : null,
     });

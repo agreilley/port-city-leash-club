@@ -697,10 +697,24 @@
           </div>
         </div>
 
-        <div class="field-row full">
+        <div class="field-row">
           <div class="field-group">
-            <label class="field-label">Address</label>
-            <input type="text" class="field-input" id="address" placeholder="Home address">
+            <label class="field-label" for="address-street">Home Street Address</label>
+            <input type="text" class="field-input" id="address-street" autocomplete="address-line1" maxlength="200" placeholder="123 Main St">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="address-unit">Apt Or Unit (optional)</label>
+            <input type="text" class="field-input" id="address-unit" autocomplete="address-line2" maxlength="50">
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field-group">
+            <label class="field-label" for="address-city">City</label>
+            <input type="text" class="field-input" id="address-city" autocomplete="address-level2" maxlength="100" placeholder="Wilmington">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="address-zip">ZIP Code</label>
+            <input type="text" class="field-input" id="address-zip" autocomplete="postal-code" inputmode="numeric" maxlength="10" placeholder="28401">
           </div>
         </div>
 
@@ -816,6 +830,7 @@
     </div>
   </div>
 
+<script src="/js/home-address.js" defer></script>
 <script type="module" src="/js/portal-nav.js"></script>
 <script type="module">
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
@@ -988,7 +1003,7 @@ async function loadPageData() {
   if (el('lastName')) el('lastName').value = rest.join(' ') || '';
   if (el('email')) el('email').value = memberData.email || '';
   if (el('phone')) el('phone').value = memberData.phone || '';
-  if (el('address')) el('address').value = memberData.address || '';
+  fillHomeAddress('address', memberData.address);
   // Card brand/last4/expiration are read live from Stripe (getCardOnFile),
   // not from Firestore — billingData.cardOnFile is only ever a yes/no flag,
   // and even that can drift (see getCardOnFile's own comment), so it's not
@@ -1244,6 +1259,11 @@ window.saveAccount = async () => {
   if (!userId || isPreviewMode) return;
   const el = id => document.getElementById(id);
 
+  // Checked before anything saves, so a bad address can't leave the walk
+  // schedule saved and the profile not.
+  const home = readHomeAddress('address', { strict: true });
+  if (home.error) { showError(home.error); home.field.focus(); return; }
+
   // 1. Walk schedule first. defaultWalkDays/defaultTimeSlot are billing-
   //    affecting, so firestore.rules rejects a direct client write — they must
   //    go through the updateWalkSchedule callable, which validates the day
@@ -1286,8 +1306,9 @@ window.saveAccount = async () => {
     await updateDoc(doc(db, 'members', userId), {
       name: (first + ' ' + last).trim(),
       phone: el('phone')?.value || '',
-      address: el('address')?.value || '',
+      address: home.address,
     });
+    fillHomeAddress('address', home.address);
     // Only claim the walk schedule was saved when the callable actually ran —
     // when no days/time are selected the schedule half is (correctly) skipped.
     // Schedule changes are worth naming explicitly: the member just picked

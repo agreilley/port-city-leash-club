@@ -1354,7 +1354,12 @@
         </select>
       </div>
     </div>
-    <div class="form-field" style="margin-bottom:12px;"><label>Address</label><input type="text" id="am-address" placeholder="123 Forest Hills Dr, Wilmington NC"></div>
+    <div class="form-field" style="margin-bottom:12px;"><label>Street address</label><input type="text" id="am-address-street" placeholder="123 Forest Hills Dr" autocomplete="off"></div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px;">
+      <div class="form-field"><label>Apt / unit</label><input type="text" id="am-address-unit" autocomplete="off"></div>
+      <div class="form-field"><label>City</label><input type="text" id="am-address-city" placeholder="Wilmington" autocomplete="off"></div>
+      <div class="form-field"><label>ZIP</label><input type="text" id="am-address-zip" placeholder="28401" inputmode="numeric" maxlength="10" autocomplete="off"></div>
+    </div>
     <div class="form-field" style="margin-bottom:12px;"><label>Access notes</label><input type="text" id="am-access" placeholder="Key under mat, gate code 1234"></div>
     <div class="form-field" style="margin-bottom:12px;"><label>Zone / Neighborhood</label><input type="text" id="am-zone" placeholder="Forest Hills"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
@@ -1561,7 +1566,12 @@
     <div class="form-grid">
       <div class="form-field"><label>Name *</label><input type="text" id="mga-name" placeholder="Owner's name"></div>
       <div class="form-field"><label>Phone</label><input type="tel" id="mga-phone" placeholder="Optional"></div>
-      <div class="form-field full"><label>Address *</label><input type="text" id="mga-address" placeholder="Street, city"></div>
+      <div class="form-field full"><label>Street address *</label><input type="text" id="mga-address-street" placeholder="123 Forest Hills Dr" autocomplete="off"></div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;grid-column:1 / -1;">
+        <div class="form-field"><label>Apt / unit</label><input type="text" id="mga-address-unit" autocomplete="off"></div>
+        <div class="form-field"><label>City *</label><input type="text" id="mga-address-city" placeholder="Wilmington" autocomplete="off"></div>
+        <div class="form-field"><label>ZIP</label><input type="text" id="mga-address-zip" placeholder="28401" inputmode="numeric" maxlength="10" autocomplete="off"></div>
+      </div>
       <div class="form-field full"><label>Email</label><input type="email" id="mga-email" placeholder="Optional"></div>
       <div class="form-field"><label>Date *</label><input type="date" id="mga-date" onchange="mgFillAdminTimes('mga-date', 'mga-time')"></div>
       <div class="form-field"><label>Time *</label><select id="mga-time"></select></div>
@@ -1608,6 +1618,7 @@
   </div>
 </div>
 
+<script src="/js/home-address.js" defer></script>
 <script type="module">
 import { enhanceCalendar } from '/js/calendar-mobile.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
@@ -9844,7 +9855,7 @@ window.openAddMemberModal = (prefill, submissionId) => {
   // before: admin must pick explicitly.
   const tierSelect = document.getElementById('am-tier');
   tierSelect.value = prefill?.type === 'membership_request' ? 'Member' : '';
-  document.getElementById('am-address').value = prefill?.address || '';
+  fillHomeAddress('am-address', prefill?.address);
   document.getElementById('am-access').value = prefill?.accessNotes || '';
   document.getElementById('am-zone').value = '';
   // Pre-check walk schedule fields from the request's days ("Monday, Wednesday")
@@ -9893,7 +9904,8 @@ window.saveMember = async () => {
   const email   = document.getElementById('am-email').value.trim();
   const phone   = document.getElementById('am-phone').value.trim();
   const tier    = document.getElementById('am-tier').value;
-  const address = document.getElementById('am-address').value.trim();
+  const home    = readHomeAddress('am-address');
+  const address = home.address.trim();
   const access  = document.getElementById('am-access').value.trim();
   const zone    = document.getElementById('am-zone').value.trim();
   // Read whatever's currently checked — pre-checked from the source
@@ -9910,6 +9922,7 @@ window.saveMember = async () => {
   errEl.style.display = 'none';
 
   if (!name || !email) { errEl.textContent = 'Owner name and email are required.'; errEl.style.display = 'block'; return; }
+  if (home.error) { errEl.textContent = home.error; errEl.style.display = 'block'; return; }
   if (!tier) { errEl.textContent = 'Select a membership tier before creating the account.'; errEl.style.display = 'block'; return; }
   if (!window._addMemberSubmissionId && !document.getElementById('am-standalone-ack')?.checked) {
     errEl.textContent = "Please check the box confirming you understand this account won't be billed automatically.";
@@ -12251,7 +12264,8 @@ window.mgCalReset = () => {
 
 window.mgAddOpen = () => {
   if (!window._avInit) { window._avInit = true; initAvailability(); }
-  ['mga-name', 'mga-phone', 'mga-address', 'mga-email', 'mga-notes'].forEach(id => { document.getElementById(id).value = ''; });
+  ['mga-name', 'mga-phone', 'mga-email', 'mga-notes'].forEach(id => { document.getElementById(id).value = ''; });
+  fillHomeAddress('mga-address', '');
   const dateEl = document.getElementById('mga-date');
   dateEl.min = mgLocalToday();
   dateEl.value = avSelectedDate && avSelectedDate >= mgLocalToday() ? avSelectedDate : mgLocalToday();
@@ -12263,7 +12277,8 @@ window.mgAddOpen = () => {
 
 window.mgAddSave = async () => {
   const val = id => document.getElementById(id).value.trim();
-  const ownerName = val('mga-name'), address = val('mga-address');
+  const ownerName = val('mga-name'), home = readHomeAddress('mga-address'), address = home.address;
+  if (ownerName && home.error) { alert(home.error); return; }
   const dateStr = val('mga-date'), slot = val('mga-time');
   if (!ownerName || !address) { alert('Name and address are required.'); return; }
   if (!dateStr || !slot) { alert('Pick a date and time.'); return; }

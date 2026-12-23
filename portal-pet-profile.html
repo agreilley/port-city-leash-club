@@ -424,10 +424,24 @@
       <!-- Home Access (shared across all dogs) -->
       <div class="section-card" id="homeAccessCard" style="display:none;">
         <h2 class="section-title">Home access</h2>
-        <div class="field-row full">
+        <div class="field-row">
           <div class="field-group">
-            <label class="field-label">Home Address</label>
-            <div class="field-value"><input type="text" id="homeAddress" placeholder="Full address"></div>
+            <label class="field-label" for="homeAddress-street">Home Street Address</label>
+            <div class="field-value"><input type="text" id="homeAddress-street" autocomplete="address-line1" maxlength="200" placeholder="123 Main St"></div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="homeAddress-unit">Apt Or Unit (optional)</label>
+            <div class="field-value"><input type="text" id="homeAddress-unit" autocomplete="address-line2" maxlength="50"></div>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field-group">
+            <label class="field-label" for="homeAddress-city">City</label>
+            <div class="field-value"><input type="text" id="homeAddress-city" autocomplete="address-level2" maxlength="100" placeholder="Wilmington"></div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="homeAddress-zip">ZIP Code</label>
+            <div class="field-value"><input type="text" id="homeAddress-zip" autocomplete="postal-code" inputmode="numeric" maxlength="10" placeholder="28401"></div>
           </div>
         </div>
         <div class="field-row full">
@@ -495,6 +509,7 @@
     </div>
   </div>
 
+  <script src="/js/home-address.js" defer></script>
   <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
 import { initializeAuth, browserLocalPersistence, browserSessionPersistence, inMemoryPersistence, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
@@ -577,7 +592,7 @@ function renderPage() {
   document.getElementById('careNotes').value = memberData.ownerNotes || '';
   document.getElementById('careNotesCard').style.display = '';
   // Home access
-  document.getElementById('homeAddress').value = memberData.address || '';
+  fillHomeAddress('homeAddress', memberData.address);
   document.getElementById('parkingNotes').value = memberData.parkingNotes || '';
   document.getElementById('entryCode').value = memberData.entryCode || '';
   document.getElementById('accessNotes').value = memberData.accessNotes || '';
@@ -876,12 +891,20 @@ window.saveProfile = async () => {
     return;
   }
 
+  const home = readHomeAddress('homeAddress', { strict: true });
+  if (home.error) {
+    markFieldError(home.field.id);
+    showError(home.error);
+    home.field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'members', userId), {
       dogs: updatedDogs,
       dogName:  updatedDogs[0].name,
       petBreed: updatedDogs[0].breed,
-      address:      document.getElementById('homeAddress').value,
+      address:      home.address,
       parkingNotes: document.getElementById('parkingNotes').value,
       entryCode:    document.getElementById('entryCode').value,
       accessNotes:  document.getElementById('accessNotes').value,
@@ -905,6 +928,8 @@ window.saveProfile = async () => {
     }
 
     // Update local state
+    memberData.address = home.address;
+    fillHomeAddress('homeAddress', home.address);
     memberData.dogs = updatedDogs;
     memberData.dogName = updatedDogs[0].name;
     memberData.vet = vet;

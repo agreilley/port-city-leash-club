@@ -247,6 +247,22 @@ export function getDaysBetween(start, end) {
   return days;
 }
 
+// Dates for the live estimate on the booking forms, never for a charge. Until
+// a pet-sitting booking has a usable start AND end date, it's estimated as one
+// visit or one night from the start date, so the service, add-ons, and holiday
+// rate always describe the same booking. (Counting only the holiday rate used
+// to show a $5 total for a $30 visit.) The placeholder start is an ordinary
+// non-holiday date, used before any date is picked.
+export function estimateDateRange(serviceKey, startDate, endDate) {
+  const isOvernight = resolveServiceKey(serviceKey) === 'overnight-stay';
+  if (startDate && endDate && (isOvernight ? endDate > startDate : endDate >= startDate)) return { startDate, endDate };
+  const start = startDate || '2001-01-08';
+  if (!isOvernight) return { startDate: start, endDate: start };
+  const next = new Date(`${start}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return { startDate: start, endDate: next.toISOString().slice(0, 10) };
+}
+
 // Computes the total for a one-time service (walk, drop-in visit, or
 // overnight stay). Both service-request.html and portal-request-extras.html
 // use the same shape here: extraPet/medication are plain member-checked
