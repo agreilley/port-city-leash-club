@@ -1630,6 +1630,7 @@ import { AVAILABILITY_DAYS, AVAILABILITY_HOURS, hourLabel, hourBlockLabel, range
 import { VISIT_SLOTS, VISIT_SLOT_LABELS, VISIT_SLOT_RANGES, defaultSlotsForCount, buildStaySchedule, groupStayScheduleByDay, stayRowLabel, stayNightDates, nightWalkerId, nightIsDone, stayReadyToClose, keyInstructionLabel, visitWindow, visitTimeLabel, visitStartMinutes, windowLabel, minutesLabel, parseRange, slotForWindow, validVisitWindow, withVisitTime, WINDOW_EARLIEST, WINDOW_LATEST, WINDOW_STEP, WINDOW_MIN_LENGTH } from '../visit-slots.js';
 import { calculateEarnings, isCheckinType, visitWalkerId, overnightWalkerIds, calculateVisitCovers, overnightPayoutShare, overnightTipShare, isOvernightPayee, overnightClaimFor } from '../walker-pricing.js';
 import { showError } from '/js/status.js';
+import { addressLinkHtml } from '/js/map-link.js';
 
 // ─── PASTE YOUR FIREBASE CONFIG HERE ─────────────────────────────────────────
 const firebaseConfig = {
@@ -1813,14 +1814,14 @@ function renderMemberContextHTML(memberId) {
   const member = allMembers.find(m => m.id === memberId);
   if (!member) return '<div style="font-size:13px;color:var(--text-light);">Member record not found.</div>';
   const infoFields = [
-    { label: 'Address', value: member.address || '–' },
+    { label: 'Address', value: member.address || '–', html: addressLinkHtml(member.address) },
     { label: 'Phone', value: member.phone || '–' },
     { label: 'Parking Notes', value: member.parkingNotes || '–' },
     { label: 'Entry Code', value: member.entryCode || '–' },
     { label: 'Access Notes', value: member.accessNotes || '–' },
   ];
   const infoHTML = infoFields.map(f =>
-    `<div class="modal-field"><div class="modal-label">${escapeHtml(f.label)}</div><div class="modal-value">${escapeHtml(f.value)}</div></div>`
+    `<div class="modal-field"><div class="modal-label">${escapeHtml(f.label)}</div><div class="modal-value">${f.html || escapeHtml(f.value)}</div></div>`
   ).join('');
   return `
     <div class="form-grid">${infoHTML}</div>
@@ -7119,7 +7120,7 @@ window.openRequestItem = async (id) => {
       { label: 'Name', value: item.ownerName || '–' },
       { label: 'Phone', value: item.phone || '–' },
       { label: 'Email', value: item.email || '–' },
-      { label: 'Address', value: item.address || '–' },
+      { label: 'Address', value: item.address || '–', html: addressLinkHtml(item.address) },
       { label: 'Meet & Greet', value: mgWhenLabel(item) || (item.meetGreetCanceledDateTime ? `Canceled (was ${item.meetGreetCanceledDateTime})` : '–') },
       { label: 'Notes', value: item.notes || '–' },
       { label: 'Status', value: item.status === 'resolved' && item.linkedToSubmissionId ? 'Linked to request' : item.status === 'declined' ? 'Closed' : 'Waiting on their request' },
@@ -7138,7 +7139,7 @@ window.openRequestItem = async (id) => {
       { label: 'Time Window', value: item.timeWindow || '–' },
       { label: 'Start Date', value: fmtDate(item.startDate) },
       { label: 'Dogs', value: dogsDisplay },
-      { label: 'Address', value: item.address || '–' },
+      { label: 'Address', value: item.address || '–', html: addressLinkHtml(item.address) },
       // membership-request.html no longer collects this (removed from the
       // form); kept here conditionally so older submissions that still have
       // it stay readable instead of disappearing from the modal.
@@ -7174,7 +7175,7 @@ window.openRequestItem = async (id) => {
       { label: 'Owner Name', value: item.ownerName || srMember?.name || item.memberName || '–' },
       { label: 'Email', value: item.email || srMember?.email || '–' },
       { label: 'Phone', value: item.phone || srMember?.phone || '–' },
-      { label: 'Address', value: item.address || srMember?.address || '–' },
+      { label: 'Address', value: item.address || srMember?.address || '–', html: addressLinkHtml(item.address || srMember?.address) },
       { label: 'Service', value: serviceInfo?.name || item.service || '–' },
       { label: 'Start Date', value: fmtDate(item.startDate) },
       { label: 'End Date', value: fmtDate(item.endDate) },
@@ -7393,7 +7394,7 @@ window.openRequestItem = async (id) => {
       : 'Not checked';
     fields = [
       { label: 'Email', value: item.email || '–' },
-      { label: 'Address', value: item.address || '–' },
+      { label: 'Address', value: item.address || '–', html: addressLinkHtml(item.address) },
       { label: 'Zip', value: item.zip || '–' },
       { label: 'Coordinates', value: (typeof item.lat === 'number' && typeof item.lng === 'number') ? `${item.lat}, ${item.lng}` : '–' },
       { label: 'In Service Area', value: inAreaDisplay },
@@ -7431,7 +7432,7 @@ window.openRequestItem = async (id) => {
   // from unauthenticated public forms, so an unescaped value here is a
   // stored-XSS path straight into admin's logged-in session.
   const fieldHTML = fields.map(f =>
-    `<div class="modal-field"><div class="modal-label">${escapeHtml(f.label)}</div><div class="modal-value">${escapeHtml(f.value)}</div></div>`
+    `<div class="modal-field"><div class="modal-label">${escapeHtml(f.label)}</div><div class="modal-value">${f.html || escapeHtml(f.value)}</div></div>`
   ).join('');
 
   document.getElementById('requestModalTitle').textContent = title;
@@ -8421,7 +8422,7 @@ function renderServiceRequestReview(item) {
     <div class="form-grid">
       <div class="modal-field"><div class="modal-label">Owner</div><div class="modal-value">${escapeHtml(ownerName || '–')}${item.email ? ' · ' + escapeHtml(item.email) : ''}</div></div>
       <div class="modal-field"><div class="modal-label">Phone</div><div class="modal-value">${escapeHtml(phone || '–')}</div></div>
-      <div class="modal-field"><div class="modal-label">Address</div><div class="modal-value">${escapeHtml(address || '–')}</div></div>
+      <div class="modal-field"><div class="modal-label">Address</div><div class="modal-value">${addressLinkHtml(address) || '–'}</div></div>
       <div class="form-field"><label>Service</label>
         <select id="rev-service" onchange="reviewRecalcService()">
           ${Object.entries(SERVICE_PRICES).map(([key, info]) => `<option value="${key}" ${resolveServiceKey(item.service) === key ? 'selected' : ''}>${info.name}</option>`).join('')}
@@ -10180,7 +10181,7 @@ window.openMemberDetail = async (id) => {
     { label: 'Name', value: member.name || '–' },
     { label: 'Email', value: member.email || '–' },
     { label: 'Phone', value: member.phone || '–' },
-    { label: 'Address', value: member.address || '–' },
+    { label: 'Address', value: member.address || '–', html: addressLinkHtml(member.address) },
     // Set by the member themselves via portal-pet-profile.html's Home Access
     // card — never shown anywhere in admin before this, so a member filling
     // these in had no way for staff to actually see them without going into
@@ -10441,7 +10442,7 @@ function renderVetEmergencyDetail(member) {
   const vetHTML = (vet.practiceName || vet.phone)
     ? `<div style="font-size:13px;color:var(--text-mid);margin-bottom:8px;">
         <strong>${escapeHtml(vet.practiceName) || 'Vet'}</strong>${vet.phone ? ` · ${escapeHtml(vet.phone)}` : ''}
-        ${vet.address ? `<div style="font-size:12px;color:var(--text-light);">${escapeHtml(vet.address)}</div>` : ''}
+        ${vet.address ? `<div style="font-size:12px;color:var(--text-light);">${addressLinkHtml(vet.address)}</div>` : ''}
         ${vet.afterHoursPhone ? `<div style="font-size:12px;color:var(--text-light);">After hours${vet.afterHoursName ? `: ${escapeHtml(vet.afterHoursName)}` : ''} · ${escapeHtml(vet.afterHoursPhone)}</div>` : ''}
       </div>`
     : `<div style="font-size:13px;color:var(--text-light);margin-bottom:8px;">No vet on file.</div>`;
@@ -11820,7 +11821,7 @@ function mgOwnerInfoHTML(req) {
   out.push(row('Name', req.ownerName || req.name));
   out.push(row('Phone', req.phone));
   out.push(row('Email', req.email));
-  out.push(row('Address', req.address));
+  if (req.address) out.push(`<div class="mg-row"><b>Address:</b> ${addressLinkHtml(req.address)}</div>`);
 
   out.push('<h4>What they asked for</h4>');
   if (req.type === 'meet_greet') {

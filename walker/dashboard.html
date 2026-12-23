@@ -291,6 +291,7 @@
         <div class="stat-card"><div class="stat-label">Tips</div><div class="stat-value" id="stat-tips">–</div><div class="stat-sub">From clients</div></div>
       </div>
       <div class="section-title">Upcoming Walks</div>
+      <div id="mapChoice"></div>
       <div id="upcomingList"><div style="text-align:center;padding:40px;color:var(--text-light);">Loading...</div></div>
       <div id="todaysVisitsSection" style="display:none;">
         <div class="section-title" style="margin-top:24px;">Today's Visits</div>
@@ -461,6 +462,9 @@ import { WALK_TIME_SLOT_LABELS, WALK_TIME_SLOT_RANGES } from '../time-slots.js';
 import { AVAILABILITY_DAYS, AVAILABILITY_DAY_LABELS, AVAILABILITY_HOURS, hourLabel, hourBlockLabel, summarizeHours } from '../walker-availability.js';
 import { VISIT_SLOT_LABELS, visitTimeLabel, visitWindow, visitStartMinutes, buildStaySchedule, groupStayScheduleByDay, stayRowLabel, stayNightDates, nightWalkerId, stayReadyToClose, keyInstructionLabel, stayDateKey } from '../visit-slots.js';
 import { showError } from '/js/status.js';
+import { addressLinkHtml, mountMapChoice } from '/js/map-link.js';
+
+mountMapChoice(document.getElementById('mapChoice'));
 
 // ─── PASTE YOUR FIREBASE CONFIG HERE ─────────────────────────────────────────
 const firebaseConfig = {
@@ -1098,7 +1102,7 @@ function renderUpcoming() {
           <span class="walk-status today">Today</span>
         </div>
         <div style="font-size:18px;font-weight:600;color:var(--navy);margin-bottom:4px;">${escapeHtml(getDogNames(member))}</div>
-        <div style="font-size:14px;color:var(--text-mid);margin-bottom:2px;">${escapeHtml(member?.name || '–')}${member?.address ? ' · ' + escapeHtml(member.address) : ''}</div>
+        <div style="font-size:14px;color:var(--text-mid);margin-bottom:2px;">${escapeHtml(member?.name || '–')}${member?.address ? ' · ' + addressLinkHtml(member.address) : ''}</div>
         <div style="font-size:13px;color:var(--text-light);">${slotLabel}</div>
         <div style="margin-top:12px;background:var(--rust);color:white;text-align:center;padding:11px;border-radius:6px;font-size:14px;font-weight:500;">Complete This Walk →</div>
       </div>`;
@@ -1122,7 +1126,7 @@ function renderUpcoming() {
         <div class="walk-divider"></div>
         <div class="walk-info">
           <div class="walk-dog">${escapeHtml(getDogNames(member))}</div>
-          <div class="walk-meta">${escapeHtml(member?.name || '–')} · ${escapeHtml(member?.address || '')}</div>
+          <div class="walk-meta">${escapeHtml(member?.name || '–')} · ${addressLinkHtml(member?.address)}</div>
           <div class="walk-slot">${slotLabel}</div>
         </div>
         <span class="walk-status scheduled">Scheduled</span>
@@ -1161,7 +1165,7 @@ function renderTodaysVisits() {
   container.innerHTML = groups.map(({ o, visits, tonight }) => {
     const member = allMembers.find(m => m.id === o.memberId);
     const petNames = escapeHtml(getDogNames(member) || o.dogName || 'Pet');
-    const address = escapeHtml(member?.address || '–');
+    const address = addressLinkHtml(member?.address) || '–';
     const isCheckin = o.serviceType === 'drop-in-visit' || o.serviceType === 'checkin';
     const serviceLabel = isCheckin ? 'Drop-In' : 'Overnight';
     const rows = visits.map(v => {
@@ -1211,7 +1215,7 @@ window.openVisitCompleteForm = (overnightId, visitId) => {
   document.getElementById('walkModalContent').innerHTML = `
     ${renderDogProfiles(member)}
     <div class="detail-row"><span class="detail-label">Owner</span><span class="detail-value">${escapeHtml(member?.name || o.memberName) || '–'}</span></div>
-    <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${escapeHtml(member?.address) || '–'}</span></div>
+    <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${addressLinkHtml(member?.address) || '–'}</span></div>
     <div class="detail-row"><span class="detail-label">Parking</span><span class="detail-value">${escapeHtml(member?.parkingNotes) || 'None'}</span></div>
     <div class="detail-row"><span class="detail-label">Entry Code</span><span class="detail-value">${escapeHtml(member?.entryCode) || 'None'}</span></div>
     <div class="detail-row"><span class="detail-label">Access</span><span class="detail-value">${escapeHtml(member?.accessNotes) || 'None'}</span></div>
@@ -1363,7 +1367,7 @@ window.openNightCompleteForm = (overnightId, date) => {
   document.getElementById('walkModalContent').innerHTML = `
     ${renderDogProfiles(member)}
     <div class="detail-row"><span class="detail-label">Owner</span><span class="detail-value">${escapeHtml(member?.name || o.memberName) || '–'}</span></div>
-    <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${escapeHtml(member?.address) || '–'}</span></div>
+    <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${addressLinkHtml(member?.address) || '–'}</span></div>
     <div class="detail-row"><span class="detail-label">Parking</span><span class="detail-value">${escapeHtml(member?.parkingNotes) || 'None'}</span></div>
     <div class="detail-row"><span class="detail-label">Entry Code</span><span class="detail-value">${escapeHtml(member?.entryCode) || 'None'}</span></div>
     <div class="detail-row"><span class="detail-label">Access</span><span class="detail-value">${escapeHtml(member?.accessNotes) || 'None'}</span></div>
@@ -1607,7 +1611,7 @@ window.openOvernightDetail = (overnightId) => {
     <div class="detail-row"><span class="detail-label">Owner</span><span class="detail-value">${escapeHtml(member?.name || o.memberName) || '–'}</span></div>
     <div class="detail-row"><span class="detail-label">Phone</span><span class="detail-value">${escapeHtml(member?.phone) || '–'}</span></div>
     <div class="detail-row"><span class="detail-label">Email</span><span class="detail-value">${escapeHtml(member?.email) || '–'}</span></div>
-    <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${escapeHtml(member?.address) || '–'}</span></div>
+    <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${addressLinkHtml(member?.address) || '–'}</span></div>
     <div class="detail-row"><span class="detail-label">Parking</span><span class="detail-value">${escapeHtml(member?.parkingNotes) || 'None'}</span></div>
     <div class="detail-row"><span class="detail-label">Entry Code</span><span class="detail-value">${escapeHtml(member?.entryCode) || 'None'}</span></div>
     <div class="detail-row"><span class="detail-label">Access</span><span class="detail-value">${escapeHtml(member?.accessNotes) || 'None'}</span></div>
@@ -1861,7 +1865,7 @@ function renderEmergencyBlock(member) {
     ? `<div style="margin-bottom:10px;">
         <div style="font-weight:600;font-size:13px;color:var(--navy);margin-bottom:2px;">Vet</div>
         <div style="font-size:13px;color:#4A4A4A;">${escapeHtml(vet.practiceName) || 'Vet'}${vet.phone ? ` · <a href="tel:${escapeHtml(vet.phone)}" style="color:#C17B6F;">${escapeHtml(vet.phone)}</a>` : ''}</div>
-        ${vet.address ? `<div style="font-size:12px;color:#7A7A7A;">${escapeHtml(vet.address)}</div>` : ''}
+        ${vet.address ? `<div style="font-size:12px;color:#7A7A7A;">${addressLinkHtml(vet.address)}</div>` : ''}
         ${vet.afterHoursPhone ? `<div style="font-size:12px;color:#7A7A7A;margin-top:2px;">After hours${vet.afterHoursName ? `: ${escapeHtml(vet.afterHoursName)}` : ''} · <a href="tel:${escapeHtml(vet.afterHoursPhone)}" style="color:#C17B6F;">${escapeHtml(vet.afterHoursPhone)}</a></div>` : ''}
       </div>`
     : `<div style="margin-bottom:10px;font-size:13px;color:#4A4A4A;">No vet on file — call Alison${ALISON_PHONE ? ` <a href="tel:${escapeHtml(ALISON_PHONE)}" style="color:#C17B6F;">${escapeHtml(ALISON_PHONE)}</a>` : ''}.</div>`;
@@ -1907,7 +1911,7 @@ window.openWalkDetail = (walkId) => {
     <div class="detail-row"><span class="detail-label">Owner</span><span class="detail-value">${escapeHtml(member?.name) || '–'}</span></div>
     <div class="detail-row"><span class="detail-label">Phone</span><span class="detail-value">${escapeHtml(member?.phone) || '–'}</span></div>
     <div class="detail-row"><span class="detail-label">Email</span><span class="detail-value">${escapeHtml(member?.email) || '–'}</span></div>
-    <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${escapeHtml(member?.address) || '–'}</span></div>
+    <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${addressLinkHtml(member?.address) || '–'}</span></div>
     <div class="detail-row"><span class="detail-label">Parking</span><span class="detail-value">${escapeHtml(member?.parkingNotes) || 'None'}</span></div>
     <div class="detail-row"><span class="detail-label">Entry Code</span><span class="detail-value">${escapeHtml(member?.entryCode) || 'None'}</span></div>
     <div class="detail-row"><span class="detail-label">Access</span><span class="detail-value">${escapeHtml(member?.accessNotes) || 'None'}</span></div>
