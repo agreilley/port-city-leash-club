@@ -338,6 +338,7 @@
 <script src="/js/meta-pixel.js" defer></script>
 <script src="/js/attribution.js" defer></script>
 <script src="/js/heard-about.js" defer></script>
+<script src="/js/home-address.js" defer></script>
 <script src="/js/referral-code-carry.js" defer></script>
 <script src="/js/ga4.js" defer></script>
 </head>
@@ -440,7 +441,12 @@ src="https://www.facebook.com/tr?id=1024622867154084&ev=PageView&noscript=1"
         <div class="field"><label for="name">Name</label><input id="name" type="text" autocomplete="name" autocapitalize="words"><span class="date-error" id="nameError">Please enter your name.</span></div>
         <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="email"><span class="date-error" id="emailError">Please enter a valid email so we can reach you.</span></div>
         <div class="field"><label for="phone">Phone</label><input id="phone" type="tel" autocomplete="tel"><span class="date-error" id="phoneError">Please enter a phone number we can call or text.</span></div>
-        <div class="field"><label for="address">Home Address</label><input id="address" type="text" autocomplete="street-address"><span class="date-error" id="addressError">Please enter your home address.</span></div>
+        <div class="field"><label for="street">Home street address</label><input id="street" type="text" autocomplete="address-line1" maxlength="200"><span class="date-error" id="streetError">Please enter your street address, including the house number.</span></div>
+      </div>
+      <div class="form-grid-3" style="margin-top:18px;">
+        <div class="field"><label for="unit">Apt or unit <span style="font-weight:400;">(optional)</span></label><input id="unit" type="text" autocomplete="address-line2" maxlength="50"></div>
+        <div class="field"><label for="city">City</label><input id="city" type="text" autocomplete="address-level2" autocapitalize="words" maxlength="100"><span class="date-error" id="cityError">Please enter your city.</span></div>
+        <div class="field"><label for="zip">ZIP code</label><input id="zip" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="10"><span class="date-error" id="zipError">Please enter a 5-digit ZIP code.</span></div>
       </div>
       <div class="field" style="max-width:320px;margin-top:18px;"><label for="referralCode">Gift card or promo code <span style="font-weight:400;">(optional)</span></label><input id="referralCode" type="text"><p id="referralCodeStatus" style="font-size:12px;color:var(--text-light);margin-top:6px;">Applies to your first charge, up to half the charge amount.</p></div>
       <div class="field" style="max-width:320px;margin-top:18px;"><label for="heardAbout">How did you hear about us? <span style="font-weight:400;">(optional)</span></label><select id="heardAbout"><option value="">Choose one</option></select><input id="heardAboutOther" type="text" maxlength="150" placeholder="Tell us where" aria-label="Where you heard about us" style="display:none;margin-top:8px;"></div>
@@ -1098,7 +1104,7 @@ src="https://www.facebook.com/tr?id=1024622867154084&ev=PageView&noscript=1"
   updateServiceFields();
 
   // Clear a contact field's inline error as soon as it's filled in.
-  ['name', 'email', 'phone', 'address'].forEach(id => {
+  ['name', 'email', 'phone', 'street', 'city', 'zip'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', function () {
       const err = document.getElementById(`${id}Error`);
       if (err && this.value.trim()) err.style.display = 'none';
@@ -1150,7 +1156,10 @@ src="https://www.facebook.com/tr?id=1024622867154084&ev=PageView&noscript=1"
       ['name', v => v.length > 0],
       ['email', v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)],
       ['phone', v => v.replace(/\D/g, '').length >= 10],
-      ['address', v => v.length > 0],
+      // A house number is what a maps app needs to find the door.
+      ['street', v => /\d/.test(v) && /[a-z]/i.test(v)],
+      ['city', v => /[a-z]/i.test(v)],
+      ['zip', v => /^\d{5}(-\d{4})?$/.test(v)],
     ];
     let firstInvalidContactField = null;
     for (const [id, isValid] of contactChecks) {
@@ -1271,7 +1280,10 @@ src="https://www.facebook.com/tr?id=1024622867154084&ev=PageView&noscript=1"
         ownerName,
         email,
         phone: document.getElementById('phone')?.value.trim() || '',
-        address: document.getElementById('address')?.value.trim() || '',
+        // Saved as one string (js/home-address.js). The plain join only runs
+        // if that script failed to load, so it can never block a request.
+        address: (window.formatHomeAddress || ((...parts) => parts.filter(Boolean).join(', ')))(
+          ...['street', 'unit', 'city', 'zip'].map(id => document.getElementById(id)?.value.trim() || '')),
         meetGreetDateTime: document.getElementById('meetGreetDateTime')?.value || '',
         // Deliberately the PRE-discount total — the referral credit shown in
         // the sidebar is a preview only. The server applies the real
