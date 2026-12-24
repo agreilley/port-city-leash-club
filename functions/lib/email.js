@@ -57,6 +57,7 @@ const TEMPLATES = {
   'visit-completed': require('../templates/visit-completed'),
   'walk-completed': require('../templates/walk-completed'),
   'request-declined': require('../templates/request-declined'),
+  'reservation-canceled-refund': require('../templates/reservation-canceled-refund'),
   'event-ticket-confirmed': require('../templates/event-ticket-confirmed'),
   'event-ticket-cancelled': require('../templates/event-ticket-cancelled'),
   'monthly-schedule-reminder': require('../templates/monthly-schedule-reminder'),

@@ -1443,7 +1443,11 @@ async function runDeclineRequestOrphanCleanup(stripe, subRef, sub) {
 // runDeclineRequestOrphanCleanup for a true net-new decline: that function
 // can delete the member doc, and this needs to have already read it by
 // then.
-async function sendRequestDeclinedEmail(doc, contextId) {
+//
+// refundedCents: set only by cancelOvernightReservation, for a reservation
+// that was charged and then refunded in Stripe. Sends the refund version of
+// the email instead, since request-declined says nothing was charged.
+async function sendRequestDeclinedEmail(doc, contextId, refundedCents = 0) {
   let email = doc.email || null;
   let name = doc.ownerName || doc.memberName || null;
   // doc.dogs (a real array) only ever comes from a submissions doc — an
@@ -1481,10 +1485,11 @@ async function sendRequestDeclinedEmail(doc, contextId) {
   try {
     await sendEmail({
       to: email,
-      template: 'request-declined',
+      template: refundedCents > 0 ? 'reservation-canceled-refund' : 'request-declined',
       data: {
         firstName: (name || '').trim().split(/\s+/)[0] || 'there',
         petNames, serviceLabel, startDateStr, endDateStr,
+        ...(refundedCents > 0 ? { refundedCents } : {}),
       },
       idempotencyKey: `request-declined:${contextId}`,
     });
@@ -1696,7 +1701,12 @@ exports.declineOvernightRequest = onCall({ secrets: [RESEND_API_KEY] }, async (r
 // no longer includes it either. Unassigns the walker unconditionally —
 // there's nothing left for them to do once this is cancelled, and an admin
 // shouldn't have to remember that as a separate manual step.
-exports.cancelOvernightReservation = onCall({ secrets: [RESEND_API_KEY] }, async (request) => {
+//
+// A reservation that was already charged can only be canceled once Stripe
+// shows a refund on that payment. The refund itself is always issued by hand
+// in Stripe (this never moves money), and nothing syncs it back here, so
+// Stripe is asked directly.
+exports.cancelOvernightReservation = onCall({ secrets: [STRIPE_SECRET_KEY, RESEND_API_KEY] }, async (request) => {
   await assertIsAdmin(request.auth);
   const { overnightId } = request.data || {};
   if (!overnightId) throw new HttpsError('invalid-argument', 'overnightId is required.');
@@ -1711,8 +1721,23 @@ exports.cancelOvernightReservation = onCall({ secrets: [RESEND_API_KEY] }, async
   if (data.status === 'completed') {
     throw new HttpsError('failed-precondition', "This reservation is already completed — it can't be canceled.");
   }
+  let refundedCents = 0;
   if (data.chargeAttempt?.status === 'charged') {
-    throw new HttpsError('failed-precondition', 'This reservation was already charged — cancelling here would not refund it. Refund in Stripe first, then cancel.');
+    const paymentIntentId = data.chargeAttempt.paymentIntentId || data.lastChargeId;
+    if (!paymentIntentId) {
+      throw new HttpsError('failed-precondition', "This reservation was paid for with credits, not a card, so there's no Stripe refund to check. It can't be canceled here.");
+    }
+    try {
+      const stripe = stripeClient(STRIPE_SECRET_KEY.value());
+      const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] });
+      refundedCents = paymentIntent.latest_charge?.amount_refunded || 0;
+    } catch (e) {
+      console.error(`cancelOvernightReservation: couldn't check refund for ${overnightId}:`, e.message);
+      throw new HttpsError('internal', "Couldn't check Stripe for a refund, so nothing was canceled. Please try again.");
+    }
+    if (!refundedCents) {
+      throw new HttpsError('failed-precondition', 'This reservation was already charged, and Stripe shows no refund yet. Refund it in Stripe first, then cancel here.');
+    }
   }
 
   await ref.set({
@@ -1721,8 +1746,9 @@ exports.cancelOvernightReservation = onCall({ secrets: [RESEND_API_KEY] }, async
     // Drops any walker covering individual visits too, so it leaves their
     // dashboards along with the default's.
     walkerIds: [],
+    ...(refundedCents > 0 ? { refundedCents } : {}),
   }, { merge: true });
-  await sendRequestDeclinedEmail(data, `ovn:${overnightId}`);
+  await sendRequestDeclinedEmail(data, `ovn:${overnightId}`, refundedCents);
   return { success: true };
 });
 
