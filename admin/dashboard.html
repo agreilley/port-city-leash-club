@@ -3061,7 +3061,7 @@ function renderTodoWeekly() {
   const hasFb = typeof week.facebookFollowers === 'number';
   const hasIg = typeof week.instagramFollowers === 'number';
   const delta = (now, then) => typeof now === 'number' && typeof then === 'number' ? ` (${now - then >= 0 ? '+' : ''}${now - then})` : '';
-  const lastLabel = last ? `Last logged ${bookingDay(last.key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: Facebook ${last.facebook ?? '–'} · Instagram ${last.instagram ?? '–'}` : '';
+  const lastLabel = last ? `Compared with week of ${bookingDay(last.key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: Facebook ${last.facebook ?? '–'} · Instagram ${last.instagram ?? '–'}` : '';
   rows.push(`
     <div class="todo-row">
       <input type="checkbox" ${hasFb && hasIg ? 'checked' : ''} disabled title="Checks off once both counts are entered">
