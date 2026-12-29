@@ -111,11 +111,11 @@ const REQUEST_TITLES = {
 // the two are combined into one.
 function requestMessage(sub, name, booking) {
   if (!sub || sub.adminCreated || CLOSED.includes(sub.status)) return null;
-  // Who and whose walk only. What happened stays off the lock screen.
+  // Who and which client's service only. What happened stays off the lock screen.
   if (sub.type === 'walker_incident') {
     return {
       title: 'Walker incident report',
-      body: `${first(sub.walkerName, 'A walker')}, on ${first(name, 'a client')}'s walk. Open Requests to read it.`,
+      body: `${first(sub.walkerName, 'A walker')}, on ${first(name, 'a client')}'s ${{ visit: 'visit', overnight: 'overnight stay' }[sub.serviceKind] || 'walk'}. Open Requests to read it.`,
     };
   }
   let title = REQUEST_TITLES[sub.type];

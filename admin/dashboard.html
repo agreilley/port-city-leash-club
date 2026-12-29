@@ -7604,6 +7604,8 @@ window.openRequestItem = async (id) => {
   } else if (item.type === 'walker_incident') {
     fields = [
       { label: 'Reported By', value: item.walkerName || '–' },
+      // Reports from before 2026-12-29 don't say which service they're about.
+      ...(item.serviceLabel ? [{ label: 'About', value: [item.serviceLabel, bookingDay(item.serviceDate)?.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })].filter(Boolean).join(', ') }] : []),
       { label: 'Member', value: item.memberName || '–' },
       { label: 'Dog(s)', value: item.dogNames || '–' },
       { label: 'What Happened', value: item.message || '–' },

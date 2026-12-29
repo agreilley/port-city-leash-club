@@ -1243,6 +1243,7 @@ window.openVisitCompleteForm = (overnightId, visitId) => {
     ` : `
       <p style="margin-top:16px;font-size:13px;color:#7A7A7A;">You'll be able to mark this visit complete starting the day it's scheduled.</p>
     `}
+    ${incidentFormHtml('visit', overnightId, visitId)}
   `;
   document.getElementById('walkModal').classList.add('open');
 };
@@ -1394,6 +1395,7 @@ window.openNightCompleteForm = (overnightId, date) => {
     ` : `
       <p style="margin-top:16px;font-size:13px;color:#7A7A7A;">You'll be able to mark this night complete starting the night it's scheduled.</p>
     `}
+    ${incidentFormHtml('night', overnightId, date)}
   `;
   document.getElementById('walkModal').classList.add('open');
 };
@@ -1626,6 +1628,7 @@ window.openOvernightDetail = (overnightId) => {
     ${o.medication ? `<div class="detail-row"><span class="detail-label">Medication</span><span class="detail-value">Yes</span></div>` : ''}
     <div class="detail-row"><span class="detail-label">Status</span><span class="detail-value">${isCompleted ? '✓ Completed' : 'Assigned'}</span></div>
     ${!isCompleted ? `<p style="margin-top:12px;font-size:13px;color:var(--text-light);">${isCheckin ? 'Complete each visit to close this reservation out — it finishes itself once every visit is done.' : 'Complete each visit and night to close this stay out — it finishes itself once every one is done.'}</p>` : ''}
+    ${incidentFormHtml('stay', o.id)}
   `;
   document.getElementById('walkModal').classList.add('open');
 };
@@ -1934,21 +1937,56 @@ window.openWalkDetail = (walkId) => {
       </div>
       <button class="btn-complete" id="completeWalkBtn" onclick="completeWalk('${walkId}')">Mark as Completed</button>
     ` : ''}
-    <button onclick="showIncidentForm('${walkId}')" style="width:100%;margin-top:12px;background:transparent;border:1px solid rgba(0,0,0,0.12);border-radius:4px;padding:10px;font-size:13px;font-family:inherit;color:var(--text-mid);cursor:pointer;">Report an Issue</button>
-    <div id="incidentForm" style="display:none;margin-top:12px;">
-      <textarea id="incidentNotes" rows="3" placeholder="Describe what happened — aggressive behavior, dog got loose, injury, anything that needs attention." style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-family:inherit;font-size:14px;resize:vertical;"></textarea>
-      <div id="incidentError" style="color:#C17B6F;font-size:13px;margin-top:6px;display:none;"></div>
-      <button id="incidentSubmitBtn" onclick="submitIncident('${walkId}')" style="width:100%;margin-top:8px;background:#C17B6F;color:white;border:none;border-radius:4px;padding:11px;font-size:14px;font-weight:500;font-family:inherit;cursor:pointer;">Submit Report</button>
-    </div>
+    ${incidentFormHtml('walk', walkId)}
   `;
   document.getElementById('walkModal').classList.add('open');
 };
 
-window.showIncidentForm = (walkId) => {
+// ── REPORT AN ISSUE ───────────────────────────────────────────────────────────
+// On every detail screen: a walk, a drop-in or check-in, a night, or a whole
+// stay. Saved as a 'walker_incident' submission, which shows in admin's
+// Requests tab and alerts Alison's phone. kind: 'walk' | 'visit' | 'night' |
+// 'stay'; id is the walk or reservation; part is the visit id or night date.
+function incidentFormHtml(kind, id, part = '') {
+  return `
+    <button onclick="showIncidentForm()" style="width:100%;margin-top:12px;background:transparent;border:1px solid rgba(0,0,0,0.12);border-radius:4px;padding:10px;font-size:13px;font-family:inherit;color:var(--text-mid);cursor:pointer;">Report an Issue</button>
+    <div id="incidentForm" style="display:none;margin-top:12px;">
+      <textarea id="incidentNotes" rows="3" aria-label="What happened" placeholder="Describe what happened — aggressive behavior, dog got loose, injury, anything that needs attention." style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-family:inherit;font-size:14px;resize:vertical;"></textarea>
+      <div id="incidentError" style="color:#C17B6F;font-size:13px;margin-top:6px;display:none;"></div>
+      <button id="incidentSubmitBtn" onclick="submitIncident('${kind}', '${id}', '${part}')" style="width:100%;margin-top:8px;background:#C17B6F;color:white;border:none;border-radius:4px;padding:11px;font-size:14px;font-weight:500;font-family:inherit;cursor:pointer;">Submit Report</button>
+    </div>`;
+}
+
+window.showIncidentForm = () => {
   document.getElementById('incidentForm').style.display = 'block';
 };
 
-window.submitIncident = async (walkId) => {
+// What the report is about, saved as plain text so it still reads right if
+// the walk or reservation is changed or removed later.
+function incidentSubject(kind, id, part) {
+  if (kind === 'walk') {
+    const walk = myWalks.find(w => w.id === id);
+    return {
+      source: walk,
+      fields: { walkId: id, serviceKind: 'walk', serviceLabel: [WALK_TIME_SLOT_LABELS[walk?.timeSlot], 'walk'].filter(Boolean).join(' '), serviceDate: walk?.date ? walkDateStr(walk.date) : null },
+    };
+  }
+  const o = myOvernights.find(x => x.id === id);
+  const isCheckin = o?.serviceType === 'drop-in-visit' || o?.serviceType === 'checkin';
+  if (kind === 'visit') {
+    const visit = o?.visits?.find(v => v.id === part);
+    return {
+      source: o,
+      fields: { overnightId: id, visitId: part, serviceKind: 'visit', serviceLabel: [VISIT_SLOT_LABELS[visit?.slot], isCheckin || visit?.addOn ? 'drop-in' : 'check-in'].filter(Boolean).join(' '), serviceDate: visit?.date || null },
+    };
+  }
+  if (kind === 'night') {
+    return { source: o, fields: { overnightId: id, serviceKind: 'overnight', serviceLabel: 'Overnight', serviceDate: part || null } };
+  }
+  return { source: o, fields: { overnightId: id, serviceKind: isCheckin ? 'visit' : 'overnight', serviceLabel: isCheckin ? 'Drop-in booking' : 'Overnight stay', serviceDate: null } };
+}
+
+window.submitIncident = async (kind, id, part) => {
   const notes = document.getElementById('incidentNotes')?.value.trim();
   const errEl = document.getElementById('incidentError');
   const btn = document.getElementById('incidentSubmitBtn');
@@ -1958,18 +1996,19 @@ window.submitIncident = async (walkId) => {
 
   btn.disabled = true; btn.textContent = 'Submitting...';
 
-  const walk = myWalks.find(w => w.id === walkId);
-  const member = allMembers.find(m => m.id === walk?.memberId);
-  const dogs = (Array.isArray(member?.dogs) && member.dogs.length) ? member.dogs : (member?.dogName ? [{ name: member.dogName }] : []);
-
   try {
+    const { source, fields } = incidentSubject(kind, id, part);
+    const member = allMembers.find(m => m.id === source?.memberId);
+    const legacyDog = member?.dogName || source?.dogName;
+    const dogs = (Array.isArray(member?.dogs) && member.dogs.length) ? member.dogs : (legacyDog ? [{ name: legacyDog }] : []);
+
     await addDoc(collection(db, 'submissions'), {
       type: 'walker_incident',
-      walkId,
+      ...fields,
       walkerId: walkerDoc?.id || null,
       walkerName: walkerDoc?.name || null,
-      memberId: walk?.memberId || null,
-      memberName: member?.name || null,
+      memberId: source?.memberId || null,
+      memberName: member?.name || source?.memberName || null,
       dogNames: dogs.map(d => d.name).filter(Boolean).join(', '),
       message: notes,
       status: 'pending',
