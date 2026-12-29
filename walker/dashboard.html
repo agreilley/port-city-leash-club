@@ -2007,7 +2007,9 @@ window.submitIncident = async (kind, id, part) => {
       ...fields,
       walkerId: walkerDoc?.id || null,
       walkerName: walkerDoc?.name || null,
-      memberId: source?.memberId || null,
+      // clientId, not memberId: clients can read any submission carrying their
+      // memberId (firestore.rules), and this is a staff-only report.
+      clientId: source?.memberId || null,
       memberName: member?.name || source?.memberName || null,
       dogNames: dogs.map(d => d.name).filter(Boolean).join(', '),
       message: notes,

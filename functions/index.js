@@ -6215,8 +6215,9 @@ exports.onMeetGreetChanged = onDocumentWritten('submissions/{id}', async (event)
   if (!change && !isNew && !paymentProblem) return;
 
   // Portal requests can carry only the member's id.
+  const memberId = after.memberId || after.clientId; // clientId: walker incident reports
   const name = after.ownerName || after.name || after.memberName
-    || (after.memberId ? (await db.collection('members').doc(after.memberId).get()).data()?.name : '') || '';
+    || (memberId ? (await db.collection('members').doc(memberId).get()).data()?.name : '') || '';
   const send = (kind, { title, body }, view) => notifyAdminDevices(`${kind}:${event.id}`, {
     title, body, tag: `${kind}-${event.params.id}`, url: `/admin/dashboard#${view}`,
   }, 24 * 60 * 60);

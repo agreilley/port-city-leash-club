@@ -2508,7 +2508,23 @@ function subscribeRequests() {
     renderRequests();
     if (allWalkers.length) renderAvailabilityGrid(); // finder's request list
     updateNeedsAttentionStat();
+    hideIncidentsFromClients();
   });
+}
+
+// Walker incident reports are staff-only, but clients can read any submission
+// carrying their memberId (firestore.rules). New reports use clientId instead
+// (submitIncident, walker/dashboard.html). This moves the field on older ones,
+// and on any sent from a walker page left open since before 2026-12-29.
+const _incidentsMoved = new Set();
+function hideIncidentsFromClients() {
+  allRequests
+    .filter(i => i.type === 'walker_incident' && i.memberId && !_incidentsMoved.has(i.id))
+    .forEach(i => {
+      _incidentsMoved.add(i.id);
+      updateDoc(doc(db, 'submissions', i.id), { clientId: i.memberId, memberId: deleteField() })
+        .catch(e => console.error(`Could not make incident report ${i.id} staff-only:`, e.message));
+    });
 }
 
 // ── CONVERSATIONS (unified email + text) ────────────────────────────────────

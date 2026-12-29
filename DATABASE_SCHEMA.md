@@ -318,7 +318,7 @@ comfortLevels: object, scenarioAggressive, scenarioAccess, scenarioRain, scenari
 
 **`dog_update`** — `memberName, previousDogs, newDogs, message`
 
-**`walker_incident`** (walker-reported issue, from walker/dashboard.html) — `walkerName, walkId, memberId, memberName, dogNames, message`
+**`walker_incident`** (walker-reported issue, from walker/dashboard.html) — `walkerId, walkerName, walkId` or `overnightId` (+ `visitId`), `serviceKind, serviceLabel, serviceDate, clientId, memberName, dogNames, message`. Staff-only, so the client's id is `clientId`, never `memberId`: clients can read any submission carrying their `memberId`.
 
 **`walker_schedule_request`** (time off / schedule change, from walker/dashboard.html) — `walkerName, requestType ("time_off" | "schedule_change"), message`
 
