@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <link rel="apple-touch-icon" href="../images/favicon.png">
+  <link rel="apple-touch-icon" href="/images/admin-icon-180.png">
+  <link rel="manifest" href="/admin/manifest.webmanifest">
+  <meta name="apple-mobile-web-app-title" content="PCLC Admin">
   <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="icon" type="image/png" href="../images/favicon.png">
 <meta charset="UTF-8">
@@ -819,6 +821,7 @@
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
               <div style="font-size:12px;color:var(--text-light);">Click a date to add or edit time slots</div>
               <button class="btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="mgCalOpen()">Apple Calendar</button>
+              <button class="btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="pushOpen()">Phone Notifications</button>
               <button class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="mgAddOpen()">+ Add meet &amp; greet</button>
             </div>
           </div>
@@ -1623,6 +1626,24 @@
   </div>
 </div>
 
+<!-- PHONE NOTIFICATIONS MODAL — on/off/test for this device (js/admin-push.js). -->
+<div class="modal-overlay" id="pushModal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('pushModal')">×</button>
+    <div class="modal-title">Phone Notifications</div>
+    <div style="font-size:13px;line-height:1.6;color:var(--navy);">
+      <p style="margin:0 0 12px;">Get a notification 1 day and 1 hour before each meet &amp; greet, and whenever one is booked, moved, or canceled. They show the client's first name and the time.</p>
+      <div id="pushState" style="margin-bottom:12px;"></div>
+    </div>
+    <div id="pushStatus" role="status" style="font-size:13px;color:var(--text-light);min-height:20px;"></div>
+    <div style="margin-top:12px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+      <button class="btn-secondary" id="pushOffBtn" onclick="pushTurnOff()" hidden>Turn off</button>
+      <button class="btn-primary" id="pushTestBtn" onclick="pushTest()" hidden>Send a test</button>
+      <button class="btn-primary" id="pushOnBtn" onclick="pushTurnOn()" hidden>Turn on notifications</button>
+    </div>
+  </div>
+</div>
+
 <!-- ADD MEET & GREET MODAL — for someone who wants a meet & greet before
      filling out a request form. Creates a type 'meet_greet' submission
      (mgAddSave); once their real request comes in, it's linked from that
@@ -1730,6 +1751,7 @@ import { VISIT_SLOTS, VISIT_SLOT_LABELS, VISIT_SLOT_RANGES, defaultSlotsForCount
 import { calculateEarnings, isCheckinType, visitWalkerId, overnightWalkerIds, calculateVisitCovers, overnightPayoutShare, overnightTipShare, isOvernightPayee, overnightClaimFor } from '../walker-pricing.js';
 import { showError } from '/js/status.js';
 import { addressLinkHtml } from '/js/map-link.js';
+import * as adminPush from '/js/admin-push.js';
 
 // ─── PASTE YOUR FIREBASE CONFIG HERE ─────────────────────────────────────────
 const firebaseConfig = {
@@ -2012,6 +2034,8 @@ function initDashboard() {
   subscribeTodos();
   renderCalendar();
   refreshGmailStatus();
+  openViewFromNotification(location.hash.slice(1));
+  adminPush.keepAlive(pushCall).catch(e => console.error('push keepAlive:', e));
   // Connect Gmail opens the OAuth consent screen in a new tab — re-check
   // status when the admin comes back to this tab instead of requiring a
   // manual refresh.
@@ -12636,6 +12660,61 @@ window.mgCalCopy = async () => {
 window.mgCalReset = () => {
   if (confirm('Replace the link?\n\nThe current one stops working, so the calendar you already added will stop updating until you subscribe again.')) mgCalLoad(true);
 };
+
+// ── Phone notifications (this device) ────────────────────────────────
+const pushCall = async (data) => (await httpsCallable(fns, 'adminPushSettings')(data)).data;
+const PUSH_STATE_TEXT = {
+  on: '<strong>On for this device.</strong>',
+  off: '<strong>Off for this device.</strong> Tap Turn on notifications, then Allow.',
+  blocked: '<strong>Blocked for this device.</strong> On an iPhone, go to Settings, then Notifications, choose PCLC Admin, and turn on Allow Notifications. Then come back here.',
+  unsupported: "This browser can't receive notifications. On an iPhone, you need iOS 16.4 or later.",
+  'needs-install': `On an iPhone, notifications only work from the admin app on your Home Screen:
+    <ol style="margin:8px 0 0;padding-left:20px;">
+      <li>If admin is already on your Home Screen, delete that icon first.</li>
+      <li>In Safari, open this page, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. If you see <strong>Open as Web App</strong>, leave it on.</li>
+      <li>Open <strong>PCLC Admin</strong> from your Home Screen, sign in, and come back to this window.</li>
+    </ol>`,
+};
+async function pushRender() {
+  let state;
+  try { state = await adminPush.deviceState(); } catch (e) { console.error('push state:', e); state = 'unsupported'; }
+  document.getElementById('pushState').innerHTML = PUSH_STATE_TEXT[state];
+  document.getElementById('pushOnBtn').hidden = state !== 'off';
+  document.getElementById('pushOffBtn').hidden = state !== 'on';
+  document.getElementById('pushTestBtn').hidden = state !== 'on';
+}
+async function pushRun(working, task) {
+  const status = document.getElementById('pushStatus');
+  const buttons = ['pushOnBtn', 'pushOffBtn', 'pushTestBtn'].map(id => document.getElementById(id));
+  buttons.forEach(b => { b.disabled = true; });
+  status.textContent = working;
+  try {
+    status.textContent = await task();
+  } catch (e) {
+    console.error('push:', e);
+    status.textContent = `That didn't work: ${e.message || 'unknown error'}`;
+  }
+  buttons.forEach(b => { b.disabled = false; });
+  await pushRender();
+}
+window.pushOpen = () => {
+  document.getElementById('pushStatus').textContent = '';
+  document.getElementById('pushModal').classList.add('open');
+  pushRender();
+};
+window.pushTurnOn = () => pushRun('Turning on...', async () =>
+  await adminPush.turnOn(pushCall) ? 'Notifications are on. Send a test to check.' : "Notifications weren't allowed, so they're still off.");
+window.pushTurnOff = () => pushRun('Turning off...', async () => { await adminPush.turnOff(pushCall); return 'Notifications are off for this device.'; });
+window.pushTest = () => pushRun('Sending...', async () => { await adminPush.sendTest(pushCall); return 'Sent. It should appear in a few seconds.'; });
+
+// A tapped notification opens the Meet & Greet tab: by #availability when
+// admin wasn't open, or a message from admin/sw.js when it was.
+function openViewFromNotification(view) {
+  if (view === 'availability') switchView(view);
+}
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.type === 'open-view') openViewFromNotification(e.data.view);
+});
 
 window.mgAddOpen = () => {
   if (!window._avInit) { window._avInit = true; initAvailability(); }

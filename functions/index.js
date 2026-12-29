@@ -35,6 +35,7 @@ const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, FieldPath, Timestamp } = require('firebase-admin/firestore');
 const { sendEmail, RESEND_API_KEY, ADMIN_EMAIL } = require('./lib/email');
 const { buildMeetGreetIcs } = require('./lib/meet-greet-ics');
+const { cleanSubscription, activeMeetGreet, dueReminder, reminderMessage, changeMessage } = require('./lib/admin-push');
 
 initializeApp();
 const db = getFirestore();
@@ -4559,6 +4560,170 @@ exports.meetGreetCalendar = onRequest(async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────
+// 3c-ii-d. Admin phone notifications: web push to the admin app saved on
+//    Alison's Home Screen (admin/sw.js shows them; the Phone Notifications
+//    window in admin/dashboard.html turns them on). Meet & greets only for
+//    now: a reminder 1 day and 1 hour before, and one when a meet & greet is
+//    booked, moved, or canceled. Wording and timing: lib/admin-push.js.
+//
+//    adminPushSubscriptions/{hash of endpoint}: one per device.
+//    adminPushSent/{hash of key}: what's already gone out, so a repeat run or
+//    a re-delivered trigger can't send it twice.
+//    system/adminPush: the key pair that signs our messages, made on first
+//    use. Replacing it silently disconnects every device.
+//    None of these has a Firestore rule, so clients can't reach them.
+// ─────────────────────────────────────────────────────────────────────────
+const adminPushSubs = () => db.collection('adminPushSubscriptions');
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+
+async function adminPushKeys() {
+  const ref = db.collection('system').doc('adminPush');
+  const existing = (await ref.get()).data();
+  if (existing?.privateKey) return existing;
+  return db.runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data();
+    if (current?.privateKey) return current;
+    const keys = require('web-push').generateVAPIDKeys();
+    tx.set(ref, { ...keys, createdAt: FieldValue.serverTimestamp() });
+    return keys;
+  });
+}
+
+// Sends to each device, removing any the push service says is gone. Returns
+// how many it reached and how many failed in a way worth retrying.
+async function pushToDevices(docs, message, ttlSeconds) {
+  if (!docs.length) return { sent: 0, failed: 0 };
+  const webpush = require('web-push');
+  const { publicKey, privateKey } = await adminPushKeys();
+  let sent = 0, failed = 0;
+  await Promise.all(docs.map(async (d) => {
+    const { endpoint, keys } = d.data();
+    try {
+      await webpush.sendNotification({ endpoint, keys }, JSON.stringify(message), {
+        TTL: ttlSeconds,
+        urgency: 'high',
+        timeout: 10000,
+        vapidDetails: { subject: 'https://www.portcityleashclub.com', publicKey, privateKey },
+      });
+      sent++;
+    } catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) {
+        await d.ref.delete();
+        console.log(`pushToDevices: removed a device that's no longer registered (${d.id.slice(0, 8)})`);
+      } else {
+        failed++;
+        console.error(`pushToDevices: ${d.id.slice(0, 8)} failed: ${e.statusCode || ''} ${e.body || e.message}`);
+      }
+    }
+  }));
+  return { sent, failed };
+}
+
+// Sends one notification to every admin device, once per key.
+async function notifyAdminDevices(key, message, ttlSeconds) {
+  const subs = await adminPushSubs().get();
+  // Someone whose admin access was removed shouldn't keep getting these.
+  const uids = [...new Set(subs.docs.map((d) => d.data().uid))];
+  const admins = new Set();
+  await Promise.all(uids.map(async (uid) => {
+    if ((await db.collection('admins').doc(uid).get()).exists) admins.add(uid);
+  }));
+  const docs = subs.docs.filter((d) => admins.has(d.data().uid));
+  if (!docs.length) return false;
+
+  const claim = db.collection('adminPushSent').doc(sha256(key));
+  try {
+    await claim.create({ key, createdAt: FieldValue.serverTimestamp() });
+  } catch (e) {
+    if (e.code === 6) return false; // already sent
+    throw e;
+  }
+  let result;
+  try {
+    result = await pushToDevices(docs, message, ttlSeconds);
+  } catch (e) {
+    await claim.delete();
+    throw e;
+  }
+  // Reached nobody: let the next run try again. If any device got it, leave
+  // it, or that device would be told twice.
+  if (!result.sent && result.failed) await claim.delete();
+  return result.sent > 0;
+}
+
+exports.adminPushSettings = onCall(async (request) => {
+  await assertIsAdmin(request.auth);
+  const { action, subscription, endpoint } = request.data || {};
+
+  if (action === 'key') return { publicKey: (await adminPushKeys()).publicKey };
+
+  if (action === 'subscribe') {
+    const clean = cleanSubscription(subscription);
+    if (!clean) throw new HttpsError('invalid-argument', "This device's notification details weren't valid.");
+    await adminPushSubs().doc(sha256(clean.endpoint)).set({
+      ...clean, uid: request.auth.uid, updatedAt: FieldValue.serverTimestamp(),
+    });
+    return { ok: true };
+  }
+
+  if (typeof endpoint !== 'string' || !endpoint) throw new HttpsError('invalid-argument', 'Missing device.');
+  const ref = adminPushSubs().doc(sha256(endpoint));
+
+  if (action === 'unsubscribe') {
+    await ref.delete();
+    return { ok: true };
+  }
+
+  if (action === 'test') {
+    const snap = await ref.get();
+    if (!snap.exists) throw new HttpsError('not-found', "This device isn't set up for notifications. Turn them on again.");
+    const { sent } = await pushToDevices([snap], {
+      title: 'Notifications are working',
+      body: "You'll hear about meet & greets here.",
+      tag: 'test',
+      url: '/admin/dashboard#availability',
+    }, 300);
+    if (!sent) throw new HttpsError('unavailable', "The test didn't go through. Turn notifications off and on, then try again.");
+    return { ok: true };
+  }
+
+  throw new HttpsError('invalid-argument', 'Unknown action.');
+});
+
+exports.sendMeetGreetPushReminders = onSchedule({
+  schedule: '*/30 * * * *',
+  timeZone: 'America/New_York',
+}, async () => {
+  const now = Date.now();
+  const { year, monthIndex, day } = easternTodayParts();
+  const todayStr = isoDateStr(new Date(Date.UTC(year, monthIndex, day)));
+  const dayAfterStr = isoDateStr(new Date(Date.UTC(year, monthIndex, day + 2)));
+  const snap = await db.collection('submissions')
+    .where('meetGreetDateTime', '>=', `${todayStr} `)
+    .where('meetGreetDateTime', '<', `${dayAfterStr} `)
+    .get();
+  for (const doc of snap.docs) {
+    const sub = doc.data();
+    const meetGreet = parseMeetGreetDateTime(activeMeetGreet(sub));
+    const startsAt = meetGreet && meetGreetStartsAt(meetGreet.dateStr, meetGreet.slot);
+    if (!startsAt) continue;
+    const leadMs = startsAt.getTime() - now;
+    const kind = dueReminder(leadMs);
+    if (!kind) continue;
+    try {
+      // The time is in the key, so a moved meet & greet gets new reminders.
+      await notifyAdminDevices(`reminder:${kind}:${doc.id}:${sub.meetGreetDateTime}`, {
+        ...reminderMessage(kind, sub, meetGreet, leadMs),
+        tag: `reminder-${kind}-${doc.id}`,
+        url: '/admin/dashboard#availability',
+      }, kind === 'hour' ? Math.max(60, Math.floor(leadMs / 1000)) : 12 * 60 * 60);
+    } catch (e) {
+      console.error(`sendMeetGreetPushReminders: submissions/${doc.id} failed: ${e.message}`);
+    }
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────
 // 3c-iii. Walker schedule update: 5pm ET daily, one email per walker
 //    listing every walk, drop-in visit, and overnight night put on their
 //    schedule since the last update, and anything taken off it
@@ -5912,7 +6077,25 @@ exports.stripeWebhook = onRequest({ secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_
 // (status: 'pending_credentials') instead of silently doing nothing.
 // ═══════════════════════════════════════════════════════════════════════════
 
-const { onDocumentUpdated, onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onDocumentUpdated, onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
+
+// Admin phone notification when a meet & greet is booked, moved, or canceled
+// (see "Admin phone notifications" above). One place for every way that can
+// happen: the public forms and each admin button. Past ones are skipped, so
+// tidying up old requests stays quiet.
+exports.onMeetGreetChanged = onDocumentWritten('submissions/{id}', async (event) => {
+  const after = event.data?.after?.data();
+  const change = changeMessage(event.data?.before?.data(), after, parseMeetGreetDateTime);
+  if (!change) return;
+  const startsAt = meetGreetStartsAt(change.meetGreet.dateStr, change.meetGreet.slot);
+  if (!startsAt || startsAt.getTime() <= Date.now()) return;
+  await notifyAdminDevices(`change:${event.id}`, {
+    title: change.title,
+    body: change.body,
+    tag: `change-${event.params.id}`,
+    url: '/admin/dashboard#availability',
+  }, 24 * 60 * 60);
+});
 
 // Set via:
 //   firebase functions:secrets:set TWILIO_ACCOUNT_SID
