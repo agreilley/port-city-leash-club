@@ -35,7 +35,10 @@ const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, FieldPath, Timestamp } = require('firebase-admin/firestore');
 const { sendEmail, RESEND_API_KEY, ADMIN_EMAIL } = require('./lib/email');
 const { buildMeetGreetIcs } = require('./lib/meet-greet-ics');
-const { cleanSubscription, activeMeetGreet, dueReminder, reminderMessage, changeMessage } = require('./lib/admin-push');
+const {
+  cleanSubscription, activeMeetGreet, dueReminder, reminderMessage, changeMessage,
+  requestMessage, submissionPaymentMessage, billingMessage, overdueWork, overdueMessage, unassignedMessage,
+} = require('./lib/admin-push');
 
 initializeApp();
 const db = getFirestore();
@@ -4562,9 +4565,13 @@ exports.meetGreetCalendar = onRequest(async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────
 // 3c-ii-d. Admin phone notifications: web push to the admin app saved on
 //    Alison's Home Screen (admin/sw.js shows them; the Phone Notifications
-//    window in admin/dashboard.html turns them on). Meet & greets only for
-//    now: a reminder 1 day and 1 hour before, and one when a meet & greet is
-//    booked, moved, or canceled. Wording and timing: lib/admin-push.js.
+//    window in admin/dashboard.html turns them on). What's sent:
+//      - meet & greets: 1 day and 1 hour before, and booked/moved/canceled
+//      - new client requests, and payment problems (onMeetGreetChanged and
+//        onBillingNeedsReview below)
+//      - a walk or visit not marked done 30 minutes after its window, and at
+//        6pm, anything tomorrow with no walker (sendSchedulePushAlerts)
+//    Wording and timing: lib/admin-push.js.
 //
 //    adminPushSubscriptions/{hash of endpoint}: one per device.
 //    adminPushSent/{hash of key}: what's already gone out, so a repeat run or
@@ -4679,7 +4686,7 @@ exports.adminPushSettings = onCall(async (request) => {
     if (!snap.exists) throw new HttpsError('not-found', "This device isn't set up for notifications. Turn them on again.");
     const { sent } = await pushToDevices([snap], {
       title: 'Notifications are working',
-      body: "You'll hear about meet & greets here.",
+      body: 'Your admin alerts will show up here.',
       tag: 'test',
       url: '/admin/dashboard#availability',
     }, 300);
@@ -4719,6 +4726,113 @@ exports.sendMeetGreetPushReminders = onSchedule({
       }, kind === 'hour' ? Math.max(60, Math.floor(leadMs / 1000)) : 12 * 60 * 60);
     } catch (e) {
       console.error(`sendMeetGreetPushReminders: submissions/${doc.id} failed: ${e.message}`);
+    }
+  }
+});
+
+// Everything on one day's schedule, one entry per walk, visit, and night, in
+// the shape lib/admin-push.js works with. Same rules for what counts as
+// buildWalkerAssignments, except work with no walker is kept.
+async function collectDayWork(dayStr) {
+  const { VISIT_SLOT_LABELS, VISIT_SLOT_RANGES, visitWindow, parseRange, stayNightDates, nightWalkerId, stayDateKey } = await import('./visit-slots.js');
+  const { WALK_TIME_SLOT_LABELS, WALK_TIME_SLOT_RANGES } = await import('./time-slots.js');
+  const { visitWalkerId } = await import('./walker-pricing.js');
+  const [y, m, d] = dayStr.split('-').map(Number);
+  const dayStart = Timestamp.fromDate(new Date(Date.UTC(y, m - 1, d)));
+  const dayEnd = Timestamp.fromDate(new Date(Date.UTC(y, m - 1, d + 1)));
+  const work = [];
+
+  const walks = await db.collection('walks').where('date', '>=', dayStart).where('date', '<', dayEnd).get();
+  walks.docs.forEach((snap) => {
+    const w = snap.data();
+    if (w.demo === true || !['scheduled', 'completed'].includes(w.status)) return;
+    work.push({
+      key: `walk:${snap.id}:${dayStr}:${w.timeSlot || ''}`, kind: 'walk',
+      slotLabel: WALK_TIME_SLOT_LABELS[w.timeSlot] || '',
+      endMin: parseRange(WALK_TIME_SLOT_RANGES[w.timeSlot])?.end ?? null,
+      walkerId: (w.walkerId || '').trim(), done: w.status === 'completed',
+      memberId: w.memberId || null, clientName: null,
+    });
+  });
+
+  const stays = await db.collection('overnights').where('endDate', '>=', dayStart).get();
+  stays.docs.forEach((snap) => {
+    const o = snap.data();
+    if (o.demo === true || !['confirmed', 'completed'].includes(o.status)) return;
+    const base = { memberId: o.memberId || null, clientName: o.memberName || null };
+    const closed = o.status === 'completed';
+    (Array.isArray(o.visits) ? o.visits : []).forEach((v) => {
+      if (!v || v.date !== dayStr) return;
+      work.push({
+        ...base, key: `visit:${snap.id}:${v.id}:${dayStr}`, kind: 'visit',
+        slotLabel: VISIT_SLOT_LABELS[v.slot] || '',
+        endMin: (visitWindow(v) || parseRange(VISIT_SLOT_RANGES[v.slot]))?.end ?? null,
+        walkerId: visitWalkerId(v, o), done: closed || v.status === 'completed',
+      });
+    });
+    const nights = stayNightDates(o);
+    if (nights.includes(dayStr)) {
+      const status = o.nights?.[dayStr]?.status;
+      // endMin null: a night isn't over until the next morning, so it's never
+      // reported as not marked done.
+      work.push({
+        ...base, key: `night:${snap.id}:${dayStr}`, kind: 'night', slotLabel: '', endMin: null,
+        walkerId: nightWalkerId(o, dayStr), done: closed || status === 'completed' || status === 'skipped',
+      });
+    }
+    // Older drop-in bookings have no visits listed, only a default walker.
+    const start = stayDateKey(o.startDate);
+    if (!Array.isArray(o.visits) && !nights.length && start && start <= dayStr) {
+      work.push({ ...base, key: `stay:${snap.id}:${dayStr}`, kind: 'stay', slotLabel: '', endMin: null, walkerId: (o.walkerId || '').trim(), done: closed });
+    }
+  });
+  return work;
+}
+
+// Fills in client names for just the entries about to be mentioned.
+async function addClientNames(work) {
+  await Promise.all(work.map(async (w) => {
+    if (w.memberId) w.clientName = (await db.collection('members').doc(w.memberId).get()).data()?.name || w.clientName;
+  }));
+  return work;
+}
+
+exports.sendSchedulePushAlerts = onSchedule({
+  schedule: '*/30 * * * *',
+  timeZone: 'America/New_York',
+}, async () => {
+  const { year, monthIndex, day } = easternTodayParts();
+  const todayStr = isoDateStr(new Date(Date.UTC(year, monthIndex, day)));
+  const tomorrowStr = isoDateStr(new Date(Date.UTC(year, monthIndex, day + 1)));
+  const [hour, minute] = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date()).split(':').map(Number);
+  const nowMin = hour * 60 + minute;
+
+  // The first visit window of the day closes at 8am at the earliest.
+  if (nowMin >= 8 * 60) {
+    const overdue = await addClientNames(overdueWork(await collectDayWork(todayStr), nowMin));
+    for (const w of overdue) {
+      try {
+        const walkerName = w.walkerId ? (await db.collection('walkers').doc(w.walkerId).get()).data()?.name : null;
+        await notifyAdminDevices(`overdue:${w.key}`, {
+          ...overdueMessage(w, walkerName), tag: `overdue-${w.key}`, url: '/admin/dashboard#calendar',
+        }, 3 * 60 * 60);
+      } catch (e) {
+        console.error(`sendSchedulePushAlerts: ${w.key} failed: ${e.message}`);
+      }
+    }
+  }
+
+  // 6pm, after the walkers' 5pm schedule email. Once a day; the later runs
+  // only matter if 6pm's was missed.
+  if (hour >= 18 && hour < 21) {
+    const open = (await collectDayWork(tomorrowStr)).filter((w) => !w.done && !w.walkerId);
+    const message = unassignedMessage(await addClientNames(open));
+    if (message) {
+      await notifyAdminDevices(`unassigned:${tomorrowStr}`, {
+        ...message, tag: `unassigned-${tomorrowStr}`, url: '/admin/dashboard#calendar',
+      }, 6 * 60 * 60);
     }
   }
 });
@@ -6079,22 +6193,37 @@ exports.stripeWebhook = onRequest({ secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_
 
 const { onDocumentUpdated, onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 
-// Admin phone notification when a meet & greet is booked, moved, or canceled
-// (see "Admin phone notifications" above). One place for every way that can
-// happen: the public forms and each admin button. Past ones are skipped, so
-// tidying up old requests stays quiet.
+// Admin phone notifications for anything that happens on a submission (see
+// "Admin phone notifications" above): a new client request, a meet & greet
+// booked, moved, or canceled, and a booking charge that failed. One place for
+// every way those can happen: the public forms, the portal, and each admin
+// button. Named for the first of these; renaming a deployed trigger means
+// deleting it and creating another.
 exports.onMeetGreetChanged = onDocumentWritten('submissions/{id}', async (event) => {
+  const before = event.data?.before?.data();
   const after = event.data?.after?.data();
-  const change = changeMessage(event.data?.before?.data(), after, parseMeetGreetDateTime);
-  if (!change) return;
-  const startsAt = meetGreetStartsAt(change.meetGreet.dateStr, change.meetGreet.slot);
-  if (!startsAt || startsAt.getTime() <= Date.now()) return;
-  await notifyAdminDevices(`change:${event.id}`, {
-    title: change.title,
-    body: change.body,
-    tag: `change-${event.params.id}`,
-    url: '/admin/dashboard#availability',
+  if (!after) return;
+
+  let change = changeMessage(before, after, parseMeetGreetDateTime);
+  if (change) {
+    // Past meet & greets are skipped, so tidying up old requests stays quiet.
+    const startsAt = meetGreetStartsAt(change.meetGreet.dateStr, change.meetGreet.slot);
+    if (!startsAt || startsAt.getTime() <= Date.now()) change = null;
+  }
+  const isNew = !before && requestMessage(after, '', change);
+  const paymentProblem = submissionPaymentMessage(before, after, '');
+  if (!change && !isNew && !paymentProblem) return;
+
+  // Portal requests can carry only the member's id.
+  const name = after.ownerName || after.name || after.memberName
+    || (after.memberId ? (await db.collection('members').doc(after.memberId).get()).data()?.name : '') || '';
+  const send = (kind, { title, body }, view) => notifyAdminDevices(`${kind}:${event.id}`, {
+    title, body, tag: `${kind}-${event.params.id}`, url: `/admin/dashboard#${view}`,
   }, 24 * 60 * 60);
+
+  if (isNew) await send('request', requestMessage(after, name, change), 'requests');
+  else if (change) await send('change', change, 'availability');
+  if (paymentProblem) await send('payment', submissionPaymentMessage(before, after, name), 'requests');
 });
 
 // Set via:
@@ -9814,11 +9943,26 @@ exports.onBillingNeedsReview = onDocumentUpdated({
 }, async (event) => {
   const before = event.data.before.data() || {};
   const after = event.data.after.data() || {};
-  if (before.needsReview || !after.needsReview) return;
+  // The phone also hears about a second problem on a member who's already
+  // flagged; the email below doesn't.
+  const push = billingMessage(before, after, '');
+  const newlyFlagged = !before.needsReview && after.needsReview;
+  if (!push && !newlyFlagged) return;
 
   const memberId = event.params.memberId;
   const memberSnap = await db.collection('members').doc(memberId).get();
   const memberName = memberSnap.data()?.name || null;
+
+  if (push) {
+    try {
+      await notifyAdminDevices(`billing:${event.id}`, {
+        ...billingMessage(before, after, memberName), tag: `billing-${memberId}`, url: '/admin/dashboard#members',
+      }, 24 * 60 * 60);
+    } catch (e) {
+      console.error(`onBillingNeedsReview: phone notification for ${memberId} failed: ${e.message}`);
+    }
+  }
+  if (!newlyFlagged) return;
 
   // sendEmail never throws (see functions/lib/email.js) and this trigger
   // only runs after the needsReview write has already committed, so a send

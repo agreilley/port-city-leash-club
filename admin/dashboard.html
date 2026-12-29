@@ -1632,7 +1632,15 @@
     <button class="modal-close" onclick="closeModal('pushModal')">×</button>
     <div class="modal-title">Phone Notifications</div>
     <div style="font-size:13px;line-height:1.6;color:var(--navy);">
-      <p style="margin:0 0 12px;">Get a notification 1 day and 1 hour before each meet &amp; greet, and whenever one is booked, moved, or canceled. They show the client's first name and the time.</p>
+      <p style="margin:0 0 6px;">Get a notification for:</p>
+      <ul style="margin:0 0 12px;padding-left:20px;">
+        <li>Meet &amp; greets: 1 day and 1 hour before, and when one is booked, moved, or canceled</li>
+        <li>New client requests</li>
+        <li>Payment problems</li>
+        <li>A walk or visit not marked done 30 minutes after its time window</li>
+        <li>Anything tomorrow with no walker, at 6 PM</li>
+      </ul>
+      <p style="margin:0 0 12px;">They show first names only.</p>
       <div id="pushState" style="margin-bottom:12px;"></div>
     </div>
     <div id="pushStatus" role="status" style="font-size:13px;color:var(--text-light);min-height:20px;"></div>
@@ -12707,10 +12715,10 @@ window.pushTurnOn = () => pushRun('Turning on...', async () =>
 window.pushTurnOff = () => pushRun('Turning off...', async () => { await adminPush.turnOff(pushCall); return 'Notifications are off for this device.'; });
 window.pushTest = () => pushRun('Sending...', async () => { await adminPush.sendTest(pushCall); return 'Sent. It should appear in a few seconds.'; });
 
-// A tapped notification opens the Meet & Greet tab: by #availability when
-// admin wasn't open, or a message from admin/sw.js when it was.
+// A tapped notification opens the tab it's about: by the link's # when admin
+// wasn't open, or a message from admin/sw.js when it was.
 function openViewFromNotification(view) {
-  if (view === 'availability') switchView(view);
+  if (['availability', 'requests', 'members', 'calendar'].includes(view)) switchView(view);
 }
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if (e.data?.type === 'open-view') openViewFromNotification(e.data.view);

@@ -4,8 +4,9 @@
 // Firestore and no sending, so it can be checked on its own. The sending side
 // is "Admin phone notifications" in functions/index.js.
 //
-// Notifications show on a locked phone, so they carry the client's first name
-// and the time only. Never an address, last name, phone number, or pet name.
+// Notifications show on a locked phone, so they carry first names, the service,
+// and the time only. Never an address, last name, phone number, pet name, or
+// dollar amount.
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -32,7 +33,8 @@ function cleanSubscription(sub) {
   return { endpoint, keys: { p256dh, auth } };
 }
 
-const firstName = (sub) => String(sub.ownerName || sub.name || '').trim().split(/\s+/)[0].slice(0, 40) || 'New client';
+const first = (name, fallback) => String(name || '').trim().split(/\s+/)[0].slice(0, 40) || fallback;
+const firstName = (sub) => first(sub.ownerName || sub.name || sub.memberName, 'New client');
 
 // "5:00pm" -> "5:00 PM"
 const timeLabel = (slot) => String(slot).trim().replace(/\s*(am|pm)$/i, (_, p) => ` ${p.toUpperCase()}`);
@@ -89,4 +91,109 @@ function changeMessage(before, after, parse) {
   return { kind, meetGreet: mg, title, body: `${firstName(after)}: ${kind === 'moved' ? 'now ' : ''}${when}` };
 }
 
-module.exports = { cleanSubscription, activeMeetGreet, dueReminder, reminderMessage, changeMessage };
+// ── New requests ────────────────────────────────────────────────────────
+// Only requests from clients. Contact messages, applications, walker
+// requests, waitlist entries, and pet detail updates are left out on purpose
+// (Alison's choice, 2026-12-29).
+const REQUEST_TITLES = {
+  membership_request: 'New membership request',
+  service_request: 'New pet sitting request',
+  overnight_request: 'New pet sitting request',
+  walk_extension: 'New walk extension request',
+  reschedule: 'New reschedule request',
+  tier_change: 'New membership change request',
+  pause_membership: 'Vacation hold added',
+  vacation_hold_refund: 'Vacation hold refund to review',
+};
+
+// The notification for a brand-new submission, or null. booking is the
+// changeMessage() for the same submission, when it came with a meet & greet:
+// the two are combined into one.
+function requestMessage(sub, name, booking) {
+  if (!sub || sub.adminCreated || CLOSED.includes(sub.status)) return null;
+  let title = REQUEST_TITLES[sub.type];
+  if (!title) return null;
+  if (sub.type === 'service_request' && /walk/.test(sub.service || '')) title = 'New walk request';
+  const who = first(name, 'A client');
+  return {
+    title,
+    body: booking
+      ? `${who}: meet & greet ${dateLabel(booking.meetGreet.dateStr)} at ${timeLabel(booking.meetGreet.slot)}`
+      : `From ${first(name, 'a client')}. Open admin to review.`,
+  };
+}
+
+// ── Payment problems ────────────────────────────────────────────────────
+// A charge that fails while a request is being finalized is recorded on the
+// submission AND as finalize_charge_failed on the member's billing. The
+// submission's is the one that alerts, so billingMessage skips that reason.
+function chargeFailure(sub) {
+  if (!sub || CLOSED.includes(sub.status)) return null;
+  if (sub.paymentStatus === 'failed' || sub.finalizeErrorKind === 'charge_failed') return 'charge';
+  return sub.finalizeErrorKind === 'exception' ? 'exception' : null;
+}
+
+function submissionPaymentMessage(before, after, name) {
+  const now = chargeFailure(after);
+  if (!now || chargeFailure(before)) return null;
+  const who = first(name, 'A client');
+  return now === 'charge'
+    ? { title: 'Card charge failed', body: `${who}'s booking. Open Requests to review.` }
+    : { title: "Booking didn't finish", body: `${who}'s request needs a look in Requests.` };
+}
+
+const BILLING_TITLES = {
+  reservation_charge_failed: 'Card charge failed',
+  renewal_payment_failed: 'Monthly payment failed',
+  subscription_creation_failed: "Monthly billing didn't start",
+  no_card_on_file: 'No card on file',
+};
+
+// For a member's billing doc: newly flagged, or flagged for a new reason.
+function billingMessage(before, after, name) {
+  if (!after?.needsReview || after.needsReviewReason === 'finalize_charge_failed') return null;
+  if (before?.needsReview && before.needsReviewReason === after.needsReviewReason) return null;
+  return {
+    title: BILLING_TITLES[after.needsReviewReason] || 'Billing needs review',
+    body: `${first(name, 'A client')}. Open Members to review.`,
+  };
+}
+
+// ── Walks and visits ────────────────────────────────────────────────────
+// One piece of a day's work, from collectDayWork (functions/index.js):
+// { key, kind: 'walk'|'visit'|'night'|'stay', slotLabel, endMin, walkerId, done, clientName }
+const workLabel = (w) => (w.kind === 'night' ? 'overnight' : w.kind === 'stay' ? 'drop-ins'
+  : [String(w.slotLabel || '').toLowerCase(), w.kind].filter(Boolean).join(' '));
+
+// Visits whose window closed at least 30 minutes ago with nobody marking them
+// done. The upper limit only matters after an outage or on the day this is
+// first turned on: it keeps hours-old visits from all arriving at once.
+const GRACE_MIN = 30;
+const GIVE_UP_MIN = 180;
+function overdueWork(work, nowMin) {
+  return work.filter((w) => !w.done && Number.isFinite(w.endMin)
+    && nowMin >= w.endMin + GRACE_MIN && nowMin < w.endMin + GIVE_UP_MIN);
+}
+
+function overdueMessage(w, walkerName) {
+  return {
+    title: `${w.kind === 'walk' ? 'Walk' : 'Visit'} not marked done`,
+    body: `${first(w.clientName, 'Client')}: ${workLabel(w)} (${w.walkerId ? first(walkerName, 'walker') : 'no walker assigned'})`,
+  };
+}
+
+// Tomorrow's work with nobody on it, as a single notification, or null.
+function unassignedMessage(work) {
+  const open = work.filter((w) => !w.done && !w.walkerId);
+  if (!open.length) return null;
+  const shown = open.slice(0, 3).map((w) => `${first(w.clientName, 'Client')}: ${workLabel(w)}`);
+  return {
+    title: 'No walker assigned for tomorrow',
+    body: shown.join(', ') + (open.length > 3 ? `, and ${open.length - 3} more` : ''),
+  };
+}
+
+module.exports = {
+  cleanSubscription, activeMeetGreet, dueReminder, reminderMessage, changeMessage,
+  requestMessage, submissionPaymentMessage, billingMessage, overdueWork, overdueMessage, unassignedMessage,
+};
