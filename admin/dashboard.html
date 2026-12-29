@@ -178,7 +178,11 @@
   .todo-step { border: 1px solid rgba(0,0,0,0.14); background: white; border-radius: 4px; width: 22px; height: 22px; font-size: 13px; line-height: 1; cursor: pointer; color: var(--navy); }
   .todo-step:disabled { opacity: 0.35; cursor: default; }
   .todo-num { width: 64px; border: 1px solid rgba(0,0,0,0.14); border-radius: 4px; padding: 3px 6px; font-size: 12px; font-family: 'DM Sans', sans-serif; }
-  .todo-followers { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; font-size: 12px; color: var(--text-light); align-items: center; }
+  .todo-followers { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 6px; font-size: 12px; color: var(--text-light); }
+  .todo-follower { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .todo-follower-label { width: 58px; }
+  .todo-follower-change { flex-basis: 100%; }
+  .todo-date { width: auto; background: white; color: var(--text-light); }
   .todo-remove { border: none; background: none; color: var(--text-light); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
   .todo-remove:hover { color: var(--rust-dark); }
   .todo-empty { font-size: 13px; color: var(--text-light); padding: 4px 0; }
@@ -3167,29 +3171,80 @@ function renderTodoWeekly() {
   const total = Number(todoSettings.warmLeadTotal) || 0;
   if (sentEarlier < total) rows.push(check('warmLead', `Warm-lead email ${sentEarlier + 1} of ${total}`, 'Ask Claude to draft it, then approve'));
 
-  // Followers: this week's numbers, compared with the most recent earlier
-  // entry (an earlier week doc, else the pre-list history in settings).
-  const earlier = [
-    ...FOLLOWER_HISTORY.map(h => ({ key: h.date, label: h.label, facebook: h.facebook, instagram: h.instagram })),
-    ...Object.entries(todoWeeks).filter(([k]) => k < weekKey).map(([k, w]) => ({ key: k, facebook: w.facebookFollowers, instagram: w.instagramFollowers })),
-  ].filter(h => typeof h.facebook === 'number' || typeof h.instagram === 'number').sort((a, b) => a.key.localeCompare(b.key));
-  const last = earlier[earlier.length - 1];
-  const hasFb = typeof week.facebookFollowers === 'number';
-  const hasIg = typeof week.instagramFollowers === 'number';
-  const delta = (now, then) => typeof now === 'number' && typeof then === 'number' ? ` (${now - then >= 0 ? '+' : ''}${now - then})` : '';
-  const lastLabel = last ? `Compared with week of ${bookingDay(last.key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: Facebook ${last.facebook ?? '–'} · Instagram ${last.instagram ?? '–'}` : '';
-  rows.push(`
+  rows.push(renderTodoFollowers(week, weekKey));
+  el.innerHTML = rows.join('');
+}
+
+// Each count is saved with the day it was taken (<field>Date, YYYY-MM-DD), so
+// growth is measured between real dates whatever day it's logged. Week docs
+// from before 2026-12-29 have no date: those show as "week of" their Monday
+// and never get a weekly pace.
+function todoFollowerPrevious(field, weekKey) {
+  const platform = field === 'facebookFollowers' ? 'facebook' : 'instagram';
+  const entries = [
+    ...FOLLOWER_HISTORY.map(h => ({ count: h[platform], date: h.date, sort: h.date })),
+    ...Object.entries(todoWeeks).filter(([k]) => k < weekKey)
+      .map(([k, w]) => ({ count: w[field], date: w[`${field}Date`] || null, week: k, sort: w[`${field}Date`] || k })),
+  ].filter(e => typeof e.count === 'number').sort((a, b) => a.sort.localeCompare(b.sort));
+  return entries[entries.length - 1] || null;
+}
+
+function todoFollowerChange(count, date, prev) {
+  if (typeof count !== 'number' || !prev) return '';
+  const fmt = (key) => bookingDay(key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const diff = count - prev.count;
+  const change = `${diff > 0 ? '+' : diff < 0 ? '−' : ''}${diff === 0 ? 'No change' : Math.abs(diff)} since ${prev.date ? fmt(prev.date) : `week of ${fmt(prev.week)}`}`;
+  if (!date || !prev.date) return change;
+  const days = Math.round((bookingDay(date) - bookingDay(prev.date)) / 86400000);
+  // Under 5 days a weekly pace is mostly noise; at 7 it's the change itself.
+  if (days < 5 || days === 7 || diff === 0) return days > 0 ? `${change} (${days} day${days === 1 ? '' : 's'})` : change;
+  const pace = Math.round(Math.abs(diff) / days * 7);
+  return `${change} (${days} days, ${pace ? `about ${diff < 0 ? '−' : ''}${pace}` : 'less than 1'} a week)`;
+}
+
+function renderTodoFollowers(week, weekKey) {
+  const dayLabel = (key) => todoShortDate(bookingDay(key));
+  const line = (label, field) => {
+    const count = week[field];
+    const has = typeof count === 'number';
+    const date = week[`${field}Date`] || '';
+    // Today and the 13 days before it, plus the saved day if it's older.
+    const days = Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i);
+      return todoDayKey(d);
+    });
+    if (date && !days.includes(date)) days.push(date);
+    const change = todoFollowerChange(count, date, todoFollowerPrevious(field, weekKey));
+    return `
+          <span class="todo-follower">
+            <span class="todo-follower-label">${label}</span>
+            <input class="todo-num" type="number" min="0" inputmode="numeric" aria-label="${label} followers" value="${has ? count : ''}" onchange="setTodoFollowers('${field}', this.value)">
+            ${has ? `<select class="todo-num todo-date" aria-label="Day the ${label} count was taken" onchange="setTodoFollowerDate('${field}', this.value)">
+              ${date ? '' : '<option value="" selected>Add date</option>'}
+              ${days.map(k => `<option value="${escapeHtml(k)}"${k === date ? ' selected' : ''}>${dayLabel(k)}</option>`).join('')}
+            </select>` : ''}
+            ${change ? `<span class="todo-follower-change">${change}</span>` : ''}
+          </span>`;
+  };
+  const prevText = (label, prev) => prev ? { when: prev.date ? dayLabel(prev.date) : `week of ${bookingDay(prev.week).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, what: `${label} ${prev.count}` } : null;
+  const prevs = [
+    prevText('Facebook', todoFollowerPrevious('facebookFollowers', weekKey)),
+    prevText('Instagram', todoFollowerPrevious('instagramFollowers', weekKey)),
+  ].filter(Boolean);
+  const sameDay = prevs.every(p => p.when === prevs[0].when);
+  const lastLabel = !prevs.length ? '' : sameDay
+    ? `Last logged ${prevs[0].when}: ${prevs.map(p => p.what).join(' · ')}`
+    : `Last logged: ${prevs.map(p => `${p.what} (${p.when})`).join(' · ')}`;
+  const done = typeof week.facebookFollowers === 'number' && typeof week.instagramFollowers === 'number';
+  return `
     <div class="todo-row">
-      <input type="checkbox" ${hasFb && hasIg ? 'checked' : ''} disabled title="Checks off once both counts are entered">
+      <input type="checkbox" ${done ? 'checked' : ''} disabled title="Checks off once both counts are entered">
       <span class="todo-text">Log follower counts
-        <span class="todo-followers">
-          <span>Facebook <input class="todo-num" type="number" min="0" inputmode="numeric" value="${hasFb ? week.facebookFollowers : ''}" onchange="setTodoFollowers('facebookFollowers', this.value)">${delta(week.facebookFollowers, last?.facebook)}</span>
-          <span>Instagram <input class="todo-num" type="number" min="0" inputmode="numeric" value="${hasIg ? week.instagramFollowers : ''}" onchange="setTodoFollowers('instagramFollowers', this.value)">${delta(week.instagramFollowers, last?.instagram)}</span>
+        <span class="todo-followers">${line('Facebook', 'facebookFollowers')}${line('Instagram', 'instagramFollowers')}
         </span>
         ${lastLabel ? `<span class="todo-sub">${lastLabel}</span>` : ''}
       </span>
-    </div>`);
-  el.innerHTML = rows.join('');
+    </div>`;
 }
 
 function renderTodoItems() {
@@ -3236,7 +3291,22 @@ window.setTodoFollowers = async (field, raw) => {
   const n = raw === '' ? null : Math.round(Number(raw));
   if (n !== null && (!Number.isFinite(n) || n < 0)) { renderTodoWeekly(); return; }
   try {
-    await setDoc(doc(db, 'adminTodos', `week_${todoWeekKey()}`), { [field]: n === null ? deleteField() : n, updatedAt: serverTimestamp() }, { merge: true });
+    await setDoc(doc(db, 'adminTodos', `week_${todoWeekKey()}`), {
+      [field]: n === null ? deleteField() : n,
+      // A new number is today's count until she picks another day.
+      [`${field}Date`]: n === null ? deleteField() : todoDayKey(new Date()),
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+  } catch (e) {
+    alert(`Couldn't save: ${e.message}`);
+    renderTodoWeekly();
+  }
+};
+
+window.setTodoFollowerDate = async (field, date) => {
+  if (!date) return;
+  try {
+    await setDoc(doc(db, 'adminTodos', `week_${todoWeekKey()}`), { [`${field}Date`]: date, updatedAt: serverTimestamp() }, { merge: true });
   } catch (e) {
     alert(`Couldn't save: ${e.message}`);
     renderTodoWeekly();
