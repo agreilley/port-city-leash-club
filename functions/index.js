@@ -4567,7 +4567,7 @@ exports.meetGreetCalendar = onRequest(async (req, res) => {
 //    Alison's Home Screen (admin/sw.js shows them; the Phone Notifications
 //    window in admin/dashboard.html turns them on). What's sent:
 //      - meet & greets: 1 day and 1 hour before, and booked/moved/canceled
-//      - new client requests, and payment problems (onMeetGreetChanged and
+//      - new client requests, walker incident reports, and payment problems (onMeetGreetChanged and
 //        onBillingNeedsReview below)
 //      - a walk or visit not marked done 30 minutes after its window, and at
 //        6pm, anything tomorrow with no walker (sendSchedulePushAlerts)

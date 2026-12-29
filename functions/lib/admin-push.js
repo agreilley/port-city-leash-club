@@ -92,9 +92,9 @@ function changeMessage(before, after, parse) {
 }
 
 // ── New requests ────────────────────────────────────────────────────────
-// Only requests from clients. Contact messages, applications, walker
-// requests, waitlist entries, and pet detail updates are left out on purpose
-// (Alison's choice, 2026-12-29).
+// Requests from clients, plus walker incident reports (below). Contact
+// messages, applications, walker requests, waitlist entries, and pet detail
+// updates are left out on purpose (Alison's choice, 2026-12-29).
 const REQUEST_TITLES = {
   membership_request: 'New membership request',
   service_request: 'New pet sitting request',
@@ -111,6 +111,13 @@ const REQUEST_TITLES = {
 // the two are combined into one.
 function requestMessage(sub, name, booking) {
   if (!sub || sub.adminCreated || CLOSED.includes(sub.status)) return null;
+  // Who and whose walk only. What happened stays off the lock screen.
+  if (sub.type === 'walker_incident') {
+    return {
+      title: 'Walker incident report',
+      body: `${first(sub.walkerName, 'A walker')}, on ${first(name, 'a client')}'s walk. Open Requests to read it.`,
+    };
+  }
   let title = REQUEST_TITLES[sub.type];
   if (!title) return null;
   if (sub.type === 'service_request' && /walk/.test(sub.service || '')) title = 'New walk request';
