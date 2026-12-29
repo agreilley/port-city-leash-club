@@ -319,6 +319,27 @@
   .form-field input, .form-field select, .form-field textarea { border: 1px solid rgba(0,0,0,0.14); border-radius: 4px; padding: 9px 11px; font-size: 13px; font-family: 'DM Sans', sans-serif; color: var(--navy); }
   .form-field input:focus, .form-field select:focus, .form-field textarea:focus { outline: none; border-color: var(--seafoam); }
 
+  /* ── PHOTOS ── */
+  .photo-filter { padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid rgba(0,0,0,0.1); background: white; color: var(--text-mid); font-family: 'DM Sans', sans-serif; }
+  .photo-filter.active { background: var(--navy); color: white; border-color: var(--navy); }
+  .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; padding: 20px; }
+  .photo-tile { position: relative; min-width: 0; }
+  .photo-open { display: block; width: 100%; padding: 0; border: none; background: none; cursor: pointer; text-align: left; font-family: 'DM Sans', sans-serif; color: var(--text-dark); }
+  .photo-open img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--sand); }
+  .photo-open:focus-visible, .photo-star:focus-visible { outline: 2px solid var(--rust); outline-offset: 2px; }
+  .photo-name { font-size: 13px; font-weight: 500; color: var(--navy); margin-top: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .photo-sub { font-size: 12px; color: var(--text-light); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .photo-star { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border: none; border-radius: 50%; background: rgba(255,255,255,0.92); color: var(--text-light); font-size: 18px; line-height: 1; cursor: pointer; }
+  .photo-star.on { color: var(--rust); }
+  .photo-posted { position: absolute; top: 8px; left: 8px; padding: 3px 9px; border-radius: 20px; background: var(--green-light); color: var(--green); font-size: 11px; font-weight: 500; pointer-events: none; }
+  #photoViewerModal .modal { max-width: 720px; }
+  #photoViewerImg { display: block; width: 100%; max-height: 58vh; object-fit: contain; border-radius: 8px; background: var(--sand); }
+  .photo-viewer-nav { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; font-size: 12px; color: var(--text-light); }
+  .photo-viewer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  @media (max-width: 900px) {
+    .photo-grid { grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; }
+  }
+
   /* ── LOADING ── */
   .loading-spinner { display: flex; align-items: center; justify-content: center; padding: 60px; color: var(--text-light); font-size: 13px; }
   .empty-state { text-align: center; padding: 48px; color: var(--text-light); }
@@ -513,6 +534,10 @@
   <a class="nav-item" data-view="reviews" onclick="switchView('reviews')">
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1.5l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.3l-3.8 2 .7-4.3-3.1-3 4.3-.6L8 1.5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
     Reviews
+  </a>
+  <a class="nav-item" data-view="photos" onclick="switchView('photos')">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/><circle cx="5.5" cy="6" r="1.2" stroke="currentColor" stroke-width="1.2"/><path d="M2 12l3.5-3.5 2.5 2.5 2.5-3 3.5 4" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    Photos
   </a>
   <a class="nav-item" data-view="referrals" onclick="switchView('referrals')">
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M1 8.5l3-3 2 2 5-5 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M11 2.5h3v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M1 12.5h14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
@@ -1128,6 +1153,27 @@
       </div>
     </div>
 
+    <!-- PHOTOS VIEW: every photo from completed walks, visits, and nights.
+         See the PHOTOS section of the script. -->
+    <div class="view" id="view-photos">
+      <div class="request-filters" id="photoFilters">
+        <button class="photo-filter active" data-filter="all">All</button>
+        <button class="photo-filter" data-filter="favorites">Favorites</button>
+        <button class="photo-filter" data-filter="unposted">Not posted</button>
+        <button class="photo-filter" data-filter="posted">Posted</button>
+      </div>
+      <div class="table-card">
+        <div class="table-header">
+          <div class="table-title" id="photoCount">Photos</div>
+          <input class="table-search" type="text" id="photoSearch" aria-label="Search photos" placeholder="Search pet, client, walker, note...">
+        </div>
+        <div id="photoGrid"></div>
+        <div style="padding:0 14px 18px;text-align:center;">
+          <button class="btn-secondary" id="photoMoreBtn" style="display:none;">Show more</button>
+        </div>
+      </div>
+    </div>
+
     <div class="view" id="view-emaillog">
       <div class="request-filters">
         <button class="emaillog-filter active" onclick="filterEmailLogStatus('all', this)">All</button>
@@ -1607,6 +1653,26 @@
   </div>
 </div>
 
+<!-- PHOTO VIEWER MODAL -->
+<div class="modal-overlay" id="photoViewerModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="photoViewerTitle">
+    <button class="modal-close" aria-label="Close" onclick="closeModal('photoViewerModal')">×</button>
+    <div class="modal-title" id="photoViewerTitle"></div>
+    <img id="photoViewerImg" alt="">
+    <div class="photo-viewer-nav">
+      <button class="btn-secondary" id="photoPrevBtn">← Previous</button>
+      <span id="photoViewerPos"></span>
+      <button class="btn-secondary" id="photoNextBtn">Next →</button>
+    </div>
+    <div class="photo-viewer-actions">
+      <button class="btn-primary" id="photoSaveBtn">Save photo</button>
+      <button class="btn-secondary" id="photoFavBtn"></button>
+      <button class="btn-secondary" id="photoPostedBtn"></button>
+    </div>
+    <div id="photoViewerInfo"></div>
+  </div>
+</div>
+
 <!-- CONVERSATION THREAD MODAL -->
 <div class="modal-overlay" id="conversationModal">
   <div class="modal">
@@ -1962,6 +2028,7 @@ function subscribeWalks() {
     updateStats();
     renderPayoutsView();
     renderReviewsView();
+    renderPhotos();
   });
 }
 
@@ -1971,6 +2038,7 @@ function subscribeOvernights() {
     renderCalendarDays();
     renderPayoutsView();
     renderReviewsView();
+    renderPhotos();
     scheduleTodoRender();
   });
 }
@@ -2280,6 +2348,7 @@ function subscribeMembers() {
     renderMembersTable();
     populateMemberSelect();
     updateStats();
+    renderPhotos(); // pet and client names
 
     // Billing health for the table view lives in a separate subdoc (see
     // memberBilling above) that a card being added/removed, a needsReview
@@ -5397,6 +5466,245 @@ window.lookupEmailLogByAddress = async () => {
     alert(`Couldn't look up that address: ${e.message}`);
   }
 };
+
+// ── PHOTOS ────────────────────────────────────────────────────────────────
+// Every photo a walker attached to a completed walk, visit, or night, newest
+// first, for picking marketing content. Built from allWalks / allOvernights
+// (already loaded and live), so there is no second copy of the photo list to
+// keep in sync. Only the favorite / posted marks are stored, one doc per photo
+// in photoMarks/ (admin-only, see firestore.rules).
+const PHOTO_PAGE_SIZE = 24;
+let photoMarks = {};            // photo key -> { favorite, posted }
+let photoFilter = 'all', photoSearch = '', photoShown = PHOTO_PAGE_SIZE;
+let photoViewerKeys = [], photoViewerIndex = 0;
+let photoBlob = null;           // { key, promise, file } for the open photo
+
+// The Storage path identifies a photo: a download URL's token can change.
+// Slashes aren't allowed in Firestore doc IDs.
+function photoKey(url) {
+  const m = /\/o\/([^?]+)/.exec(url);
+  try { return (m ? decodeURIComponent(m[1]) : url).replace(/\//g, '|'); }
+  catch { return encodeURIComponent(url); }
+}
+
+function allPhotos() {
+  const members = new Map(allMembers.map(m => [m.id, m]));
+  const walkers = new Map(allWalkers.map(w => [w.id, w.name]));
+  const out = [];
+  const add = (rec, entry, info) => {
+    const urls = Array.isArray(entry.photoUrls) && entry.photoUrls.length ? entry.photoUrls : (entry.photoUrl ? [entry.photoUrl] : []);
+    if (!urls.length) return;
+    const member = members.get(rec.memberId);
+    urls.filter(u => typeof u === 'string' && u).forEach((url, i) => {
+      const key = photoKey(url);
+      out.push({
+        url, key,
+        pets: memberDogNames(member) || rec.dogName || rec.dogNames || 'Unknown pet',
+        client: member?.name || rec.memberName || '',
+        day: dateKey(info.date) || '',
+        // Uploads are named {ms timestamp}_{n}_{name}: orders photos in a day.
+        uploaded: Number((/(\d{13})_\d+_/.exec(key) || [])[1]) || 0,
+        index: i,
+        service: info.service,
+        walker: walkers.get(info.walkerId) || info.walkerName || '',
+        note: info.note || '',
+      });
+    });
+  };
+  allWalks.forEach(w => add(w, w, { date: w.date, service: 'Walk', walkerId: w.walkerId, walkerName: w.walkerName, note: w.notes }));
+  allOvernights.forEach(o => {
+    const visitLabel = isCheckinType(o.serviceType) ? 'Drop-in visit' : 'Stay visit';
+    (Array.isArray(o.visits) ? o.visits : []).forEach(v =>
+      add(o, v, { date: v.date, service: visitLabel, walkerId: visitWalkerId(v, o), walkerName: v.walkerId ? '' : o.walkerName, note: v.note }));
+    Object.entries(o.nights || {}).forEach(([date, n]) =>
+      add(o, n || {}, { date, service: 'Overnight', walkerId: nightWalkerId(o, date), walkerName: n?.walkerId ? '' : o.walkerName, note: n?.note }));
+  });
+  return out.sort((a, b) => b.day.localeCompare(a.day) || b.uploaded - a.uploaded || a.index - b.index);
+}
+
+function filteredPhotos() {
+  const q = photoSearch.trim().toLowerCase();
+  return allPhotos().filter(p => {
+    const mark = photoMarks[p.key] || {};
+    if (photoFilter === 'favorites' && !mark.favorite) return false;
+    if (photoFilter === 'unposted' && mark.posted) return false;
+    if (photoFilter === 'posted' && !mark.posted) return false;
+    return !q || [p.pets, p.client, p.walker, p.service, p.note].join(' ').toLowerCase().includes(q);
+  });
+}
+
+function photoDayLabel(day) {
+  return day ? new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'No date';
+}
+
+let photoGridHTML = null;
+function renderPhotos() {
+  // Called on every walk/overnight snapshot, so skip it while the tab is closed.
+  if (!document.getElementById('view-photos').classList.contains('active')) return;
+  const photos = filteredPhotos();
+  document.getElementById('photoCount').textContent = `${photos.length} photo${photos.length === 1 ? '' : 's'}`;
+  document.getElementById('photoMoreBtn').style.display = photos.length > photoShown ? '' : 'none';
+  const emptyText = photoSearch.trim() ? 'No photos match that search.'
+    : photoFilter === 'favorites' ? 'No favorites yet. Tap the star on a photo to add it here.'
+    : photoFilter === 'posted' ? 'Nothing marked as posted yet.'
+    : photoFilter === 'unposted' ? 'Every photo has been posted.'
+    : 'No photos yet. They show up here when a walker adds them to a visit update.';
+  const html = photos.length ? `<div class="photo-grid">${photos.slice(0, photoShown).map(p => {
+    const mark = photoMarks[p.key] || {};
+    return `<div class="photo-tile" data-key="${escapeHtml(p.key)}">
+      <button class="photo-open" aria-label="Open photo of ${escapeHtml(p.pets)}, ${photoDayLabel(p.day)}">
+        <img src="${escapeHtml(p.url)}" alt="" loading="lazy" decoding="async">
+        <div class="photo-name">${escapeHtml(p.pets)}</div>
+        <div class="photo-sub">${photoDayLabel(p.day)} · ${escapeHtml(p.service)}</div>
+      </button>
+      ${mark.posted ? '<span class="photo-posted">Posted</span>' : ''}
+      <button class="photo-star${mark.favorite ? ' on' : ''}" aria-pressed="${!!mark.favorite}" aria-label="Favorite">${mark.favorite ? '★' : '☆'}</button>
+    </div>`;
+  }).join('')}</div>` : `<div class="empty-state">${emptyText}</div>`;
+  // Rebuilding identical markup would make every image flash.
+  if (html !== photoGridHTML) {
+    photoGridHTML = html;
+    document.getElementById('photoGrid').innerHTML = html;
+  }
+}
+
+function subscribePhotoMarks() {
+  onSnapshot(collection(db, 'photoMarks'), snap => {
+    photoMarks = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]));
+    renderPhotos();
+    if (document.getElementById('photoViewerModal').classList.contains('open')) renderPhotoMarkButtons();
+  }, e => {
+    console.error('photoMarks:', e);
+    showError("Favorites and posted marks didn't load. Your photos are still here.");
+  });
+}
+
+async function togglePhotoMark(key, field) {
+  try {
+    await setDoc(doc(db, 'photoMarks', key), { [field]: !photoMarks[key]?.[field], updatedAt: serverTimestamp() }, { merge: true });
+  } catch (e) {
+    console.error('togglePhotoMark:', e);
+    alert("That didn't save. Please try again.");
+  }
+}
+
+function openPhotoViewer(key) {
+  // Fixed list for this viewing, so marking a photo can't shift what's next.
+  photoViewerKeys = filteredPhotos();
+  photoViewerIndex = Math.max(0, photoViewerKeys.findIndex(p => p.key === key));
+  if (!photoViewerKeys.length) return;
+  renderPhotoViewer();
+  document.getElementById('photoViewerModal').classList.add('open');
+}
+
+function renderPhotoViewer() {
+  const p = photoViewerKeys[photoViewerIndex];
+  document.getElementById('photoViewerTitle').textContent = p.pets;
+  const img = document.getElementById('photoViewerImg');
+  img.src = p.url;
+  img.alt = `Photo of ${p.pets}`;
+  document.getElementById('photoViewerPos').textContent = `${photoViewerIndex + 1} of ${photoViewerKeys.length}`;
+  document.getElementById('photoPrevBtn').disabled = photoViewerIndex === 0;
+  document.getElementById('photoNextBtn').disabled = photoViewerIndex === photoViewerKeys.length - 1;
+  document.getElementById('photoViewerInfo').innerHTML = [
+    ['Client', p.client], ['Date', photoDayLabel(p.day)], ['Service', p.service], ['Walker', p.walker], ['Note', p.note],
+  ].filter(([, v]) => v).map(([l, v]) => `<div class="modal-field"><div class="modal-label">${l}</div><div class="modal-value" style="white-space:pre-wrap;">${escapeHtml(v)}</div></div>`).join('');
+  renderPhotoMarkButtons();
+  // Fetched ahead of the tap: iPhones only open the share sheet if it is
+  // requested right after the tap, not after a slow download.
+  const entry = { key: p.key, file: null };
+  entry.promise = fetchPhotoFile(p).then(f => (entry.file = f));
+  entry.promise.catch(() => {}); // reported on Save instead
+  photoBlob = entry;
+}
+
+function renderPhotoMarkButtons() {
+  const mark = photoMarks[photoViewerKeys[photoViewerIndex]?.key] || {};
+  document.getElementById('photoFavBtn').textContent = mark.favorite ? '★ Favorite' : '☆ Add to favorites';
+  document.getElementById('photoPostedBtn').textContent = mark.posted ? '✓ Posted (undo)' : 'Mark as posted';
+}
+
+async function fetchPhotoFile(p) {
+  const res = await fetch(p.url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  const ext = { 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }[blob.type] || 'jpg';
+  const pet = p.pets.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'photo';
+  return new File([blob], `${pet}-${p.day || 'undated'}-${p.index + 1}.${ext}`, { type: blob.type || 'image/jpeg' });
+}
+
+async function savePhoto() {
+  const p = photoViewerKeys[photoViewerIndex];
+  const btn = document.getElementById('photoSaveBtn');
+  btn.disabled = true;
+  try {
+    const file = photoBlob?.key === p.key
+      ? photoBlob.file || await photoBlob.promise.catch(() => fetchPhotoFile(p))
+      : await fetchPhotoFile(p);
+    // Phones: the share sheet has "Save Image" and Instagram. Computers: download.
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file] });
+    } else {
+      const url = URL.createObjectURL(file);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return; // closed the share sheet
+    console.error('savePhoto:', e);
+    alert("That photo couldn't be saved. Please try again.");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function stepPhotoViewer(delta) {
+  const next = photoViewerIndex + delta;
+  if (next < 0 || next >= photoViewerKeys.length) return;
+  photoViewerIndex = next;
+  renderPhotoViewer();
+}
+
+function initPhotos() {
+  document.getElementById('photoFilters').addEventListener('click', e => {
+    const btn = e.target.closest('.photo-filter');
+    if (!btn) return;
+    document.querySelectorAll('.photo-filter').forEach(b => b.classList.toggle('active', b === btn));
+    photoFilter = btn.dataset.filter;
+    photoShown = PHOTO_PAGE_SIZE;
+    renderPhotos();
+  });
+  document.getElementById('photoSearch').addEventListener('input', e => {
+    photoSearch = e.target.value;
+    photoShown = PHOTO_PAGE_SIZE;
+    renderPhotos();
+  });
+  document.getElementById('photoMoreBtn').addEventListener('click', () => { photoShown += PHOTO_PAGE_SIZE; renderPhotos(); });
+  // Delegated, not inline onclick: keys contain the walker's own file name.
+  document.getElementById('photoGrid').addEventListener('click', e => {
+    const key = e.target.closest('.photo-tile')?.dataset.key;
+    if (!key) return;
+    if (e.target.closest('.photo-star')) togglePhotoMark(key, 'favorite');
+    else if (e.target.closest('.photo-open')) openPhotoViewer(key);
+  });
+  document.getElementById('photoPrevBtn').addEventListener('click', () => stepPhotoViewer(-1));
+  document.getElementById('photoNextBtn').addEventListener('click', () => stepPhotoViewer(1));
+  document.getElementById('photoSaveBtn').addEventListener('click', savePhoto);
+  document.getElementById('photoFavBtn').addEventListener('click', () => togglePhotoMark(photoViewerKeys[photoViewerIndex].key, 'favorite'));
+  document.getElementById('photoPostedBtn').addEventListener('click', () => togglePhotoMark(photoViewerKeys[photoViewerIndex].key, 'posted'));
+  document.addEventListener('keydown', e => {
+    if (!document.getElementById('photoViewerModal').classList.contains('open')) return;
+    if (e.key === 'ArrowLeft') stepPhotoViewer(-1);
+    else if (e.key === 'ArrowRight') stepPhotoViewer(1);
+    else if (e.key === 'Escape') closeModal('photoViewerModal');
+  });
+  subscribePhotoMarks();
+}
 
 // ── GIFT PACKAGES ─────────────────────────────────────────────────────────
 // Reads giftPackages directly (admin-only, see firestore.rules). Every change
@@ -12524,7 +12832,7 @@ window.avSelectDate = avSelectDate;
 
 
 
-const viewTitles = { giftpackages: 'Gift Packages', overview: 'Overview', calendar: 'Walk Calendar', walkers: 'Walkers', payouts: 'Payouts', revenue: 'Revenue', members: 'Members', availability: 'Meet & Greet', requests: 'Requests', reviews: 'Reviews', referrals: 'Referral Codes', events: 'Puppies & Pilates', conversations: 'Messages', emaillog: 'Email Log' };
+const viewTitles = { giftpackages: 'Gift Packages', overview: 'Overview', calendar: 'Walk Calendar', walkers: 'Walkers', payouts: 'Payouts', revenue: 'Revenue', members: 'Members', availability: 'Meet & Greet', requests: 'Requests', reviews: 'Reviews', photos: 'Photos', referrals: 'Referral Codes', events: 'Puppies & Pilates', conversations: 'Messages', emaillog: 'Email Log' };
 window.toggleSidebar = (force) => {
   const sidebar = document.getElementById('sidebar');
   const overlay = document.getElementById('sidebarOverlay');
@@ -12593,6 +12901,11 @@ window.switchView = (view) => {
   if (view === 'revenue' && !window._revenueInit) {
     window._revenueInit = true;
     initRevenue();
+  }
+
+  if (view === 'photos') {
+    if (!window._photosInit) { window._photosInit = true; initPhotos(); }
+    renderPhotos();
   }
 
   if (view === 'emaillog' && !window._emailLogInit) {

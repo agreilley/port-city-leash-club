@@ -719,6 +719,13 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // Admin Photos tab: favorite / posted marks, one doc per visit photo. The
+    // photos themselves stay on walks/ and overnights/. Never read by members,
+    // walkers, or functions.
+    match /photoMarks/{id} {
+      allow read, write: if isAdmin();
+    }
+
     // Admin-added radius zones layered on top of index.html's hardcoded
     // SIMPLE_ZIPS/RADIUS_ZONES (see acceptWaitlistArea, functions/index.js) —
     // the "accept their area" waitlist action writes here so a coverage
