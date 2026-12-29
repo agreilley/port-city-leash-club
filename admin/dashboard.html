@@ -266,37 +266,40 @@
   .availability-row { display: grid; grid-template-columns: 160px repeat(7, 1fr); border-bottom: 1px solid rgba(0,0,0,0.05); }
   .availability-row:last-child { border-bottom: none; }
   .availability-walker { padding: 12px 16px; font-size: 13px; font-weight: 500; color: var(--navy); display: flex; align-items: center; gap: 8px; }
-  /* Each walker's overnight availability renders as a second, visually
-     paired sub-row directly under their walk-slot row — same 7-day
-     columns, same badge classes, so it reads as "the same data, one more
-     row" rather than a separate unrelated grid. */
-  .availability-row-overnight { background: var(--sand); }
-  .availability-walker-sub { padding: 8px 16px 8px 34px; font-size: 11px; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.04em; }
   .walker-dot { width: 10px; height: 10px; border-radius: 50%; }
   .availability-slot { padding: 8px; text-align: center; border-left: 1px solid rgba(0,0,0,0.04); }
   .slot-available { background: var(--green-light); border-radius: 4px; padding: 4px; font-size: 11px; color: var(--green); font-weight: 500; }
   .slot-unavailable { background: #FEE2E2; border-radius: 4px; padding: 4px; font-size: 11px; color: #991B1B; font-weight: 500; }
-  .slot-partial { background: var(--amber-light); border-radius: 4px; padding: 4px; font-size: 11px; color: var(--amber); font-weight: 500; }
-  /* Per-slot chips inside each day cell — one chip per WALK_TIME_SLOTS
-     entry, so a column scan answers "who has Friday morning" directly
-     instead of reading a 2/3 count and opening each walker. */
-  .slot-chips { display: flex; flex-direction: column; gap: 3px; }
-  .slot-chip { border-radius: 4px; padding: 3px 4px; font-size: 10px; font-weight: 500; white-space: nowrap; }
-  .slot-chip.on { background: var(--green-light); color: var(--green); }
-  .slot-chip.off { background: transparent; color: rgba(0,0,0,0.22); text-decoration: line-through; }
-  .slot-chip.match { outline: 2px solid var(--green); outline-offset: -2px; }
-  .avail-finder { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 13px; color: var(--navy); }
-  .avail-finder select { border: 1px solid rgba(0,0,0,0.14); border-radius: 4px; padding: 6px 9px; font-size: 13px; font-family: 'DM Sans', sans-serif; color: var(--navy); background: white; }
-  .avail-finder-result { flex-basis: 100%; font-size: 13px; color: var(--text-dark); }
-  .avail-finder-result strong { color: var(--green); font-weight: 500; }
-  /* Hourly availability (walker-availability.js): a 15-segment 7am–10pm
-     strip per day in the week grid, and a walkers × hours table for the
-     day picked in the finder. */
-  .hour-strip { display: grid; grid-template-columns: repeat(15, 1fr); gap: 1px; height: 12px; border-radius: 3px; overflow: hidden; background: rgba(0,0,0,0.06); }
-  .hour-strip span { background: #F3F4F6; }
-  .hour-strip span.on { background: var(--green); }
-  .hour-strip.match { outline: 2px solid var(--green); outline-offset: 1px; }
-  .hour-summary { font-size: 10px; color: var(--green); font-weight: 500; margin-top: 4px; line-height: 1.3; }
+  /* Weekly grid cells: the hours as text, one range per line. Days off are
+     just a dash so the free hours are what stands out. */
+  .avail-hours { font-size: 12px; font-weight: 500; color: var(--navy); line-height: 1.5; border-radius: 6px; padding: 5px 4px; }
+  .avail-hours > div { white-space: nowrap; }
+  .avail-hours.none { color: rgba(0,0,0,0.28); font-weight: 400; }
+  .avail-hours .night { display: inline-block; font-size: 10px; color: #3730A3; background: #EEF0FB; border-radius: 10px; padding: 1px 8px; margin-top: 3px; }
+  .avail-hours.full { background: var(--green-light); color: var(--green); }
+  .avail-hours.partial { background: var(--amber-light); color: var(--amber); }
+  .availability-walker small { display: block; font-size: 10px; font-weight: 400; color: #92400E; }
+  .availability-slot.dim, .availability-header-cell.dim { opacity: 0.35; }
+  .avail-finder { background: white; border: 1px solid rgba(0,0,0,0.07); border-radius: 8px; padding: 16px; margin-bottom: 16px; font-size: 13px; color: var(--navy); }
+  .avail-finder select { border: 1px solid rgba(0,0,0,0.14); border-radius: 4px; padding: 6px 9px; font-size: 13px; font-family: 'DM Sans', sans-serif; color: var(--navy); background: white; max-width: 100%; }
+  .af-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+  .af-label { width: 72px; font-size: 12px; color: var(--text-light); }
+  .af-btn { border: 1px solid rgba(0,0,0,0.14); background: white; color: var(--text-mid); border-radius: 16px; padding: 6px 13px; font-size: 12px; font-weight: 500; font-family: 'DM Sans', sans-serif; cursor: pointer; }
+  .af-btn.on { background: var(--navy); border-color: var(--navy); color: white; }
+  .af-clear { border: none; background: none; color: var(--text-light); font-size: 12px; font-family: 'DM Sans', sans-serif; text-decoration: underline; cursor: pointer; padding: 6px; }
+  .af-hint { font-size: 12px; color: var(--text-light); }
+  .fit-row { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; align-items: center; padding: 11px 0; border-top: 1px solid rgba(0,0,0,0.06); }
+  .fit-name { font-weight: 500; font-size: 14px; cursor: pointer; }
+  .fit-name:hover { text-decoration: underline; }
+  .fit-count { font-size: 12px; color: var(--text-light); }
+  .fit-count.all { color: var(--green); font-weight: 500; }
+  .fit-days { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fit-day { border-radius: 4px; padding: 4px 9px; font-size: 12px; font-weight: 500; }
+  .fit-day.full { background: var(--green-light); color: var(--green); }
+  .fit-day.partial { background: var(--amber-light); color: var(--amber); }
+  .fit-day.none { background: #F3F4F6; color: var(--text-light); font-weight: 400; text-decoration: line-through; }
+  .fit-note { font-size: 12px; color: var(--text-light); margin-top: 5px; }
+  .fit-note.warn { color: #92400E; }
   .avail-day-hours { background: white; border: 1px solid rgba(0,0,0,0.07); border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; overflow-x: auto; }
   .avail-day-hours-title { font-size: 13px; font-weight: 500; color: var(--navy); margin-bottom: 10px; }
   .day-hours-grid { display: grid; grid-template-columns: 110px repeat(15, minmax(28px, 1fr)) 48px; gap: 3px; align-items: center; min-width: 640px; }
@@ -463,7 +466,8 @@
       text-align: right;
     }
     .availability-slot:first-of-type { border-top: none; }
-    .availability-slot .slot-chips { flex-direction: row; }
+    .fit-row { grid-template-columns: 1fr; }
+    .af-label { width: 100%; }
     .availability-slot::before {
       content: attr(data-day);
       font-size: 11px;
@@ -719,29 +723,21 @@
           </div>
         </div>
         <div>
-          <div class="table-title" style="margin-bottom:16px;">This Week's Availability</div>
-          <div class="avail-finder">
-            <span>Who's free</span>
-            <select id="availFinderDay" onchange="renderAvailabilityGrid()">
-              <option value="">Pick a day for hour-by-hour…</option>
-              <option value="mon">Monday</option><option value="tue">Tuesday</option><option value="wed">Wednesday</option>
-              <option value="thu">Thursday</option><option value="fri">Friday</option><option value="sat">Saturday</option><option value="sun">Sunday</option>
-            </select>
-            <select id="availFinderSlot" onchange="renderAvailabilityGrid()"><option value="">Any slot…</option></select>
-            <div class="avail-finder-result" id="availFinderResult"></div>
-          </div>
+          <div class="table-title" style="margin-bottom:16px;">Find a walker</div>
+          <div class="avail-finder" id="availFinder"></div>
           <div class="avail-day-hours" id="availDayHours" style="display:none;"></div>
+          <div class="table-title" style="margin:24px 0 16px;" id="availGridTitle">Weekly availability</div>
           <div class="availability-scroll">
           <div class="availability-grid">
             <div class="availability-header">
               <div class="availability-header-cell">Walker</div>
-              <div class="availability-header-cell">Mon</div>
-              <div class="availability-header-cell">Tue</div>
-              <div class="availability-header-cell">Wed</div>
-              <div class="availability-header-cell">Thu</div>
-              <div class="availability-header-cell">Fri</div>
-              <div class="availability-header-cell">Sat</div>
-              <div class="availability-header-cell">Sun</div>
+              <div class="availability-header-cell" data-col="mon">Mon</div>
+              <div class="availability-header-cell" data-col="tue">Tue</div>
+              <div class="availability-header-cell" data-col="wed">Wed</div>
+              <div class="availability-header-cell" data-col="thu">Thu</div>
+              <div class="availability-header-cell" data-col="fri">Fri</div>
+              <div class="availability-header-cell" data-col="sat">Sat</div>
+              <div class="availability-header-cell" data-col="sun">Sun</div>
             </div>
             <div id="availabilityGrid"><div style="padding:20px;text-align:center;color:var(--text-light);">Loading...</div></div>
           </div>
@@ -1755,7 +1751,7 @@ import { giftPackageNoun, giftPackageItemSummary, GIFT_PACKAGE_OPTIONS, SERVICE_
 // those stay separate, see buildApplicationAvailabilityGrid and
 // buildScreeningAvailabilityGrid below.
 import { WALK_TIME_SLOTS, WALK_TIME_SLOT_LABELS, WALK_TIME_SLOT_RANGES } from '../time-slots.js';
-import { AVAILABILITY_DAYS, AVAILABILITY_HOURS, hourLabel, hourBlockLabel, rangeHours, summarizeHours, visitCoverage, availabilityDayKey, normalizeAvailability } from '../walker-availability.js';
+import { AVAILABILITY_DAYS, AVAILABILITY_HOURS, hourLabel, hourBlockLabel, rangeHours, summarizeHours, visitCoverage, rangeCoverage, availabilityDayKey, normalizeAvailability } from '../walker-availability.js';
 import { VISIT_SLOTS, VISIT_SLOT_LABELS, VISIT_SLOT_RANGES, defaultSlotsForCount, buildStaySchedule, groupStayScheduleByDay, stayRowLabel, stayNightDates, nightWalkerId, nightIsDone, stayReadyToClose, keyInstructionLabel, visitWindow, visitTimeLabel, visitStartMinutes, windowLabel, minutesLabel, parseRange, slotForWindow, validVisitWindow, withVisitTime, WINDOW_EARLIEST, WINDOW_LATEST, WINDOW_STEP, WINDOW_MIN_LENGTH } from '../visit-slots.js';
 import { calculateEarnings, isCheckinType, visitWalkerId, overnightWalkerIds, calculateVisitCovers, overnightPayoutShare, overnightTipShare, isOvernightPayee, overnightClaimFor } from '../walker-pricing.js';
 import { showError } from '/js/status.js';
@@ -2056,6 +2052,7 @@ function subscribeWalks() {
   const q = query(collection(db, 'walks'), orderBy('date', 'asc'));
   onSnapshot(q, snap => {
     allWalks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (allWalkers.length) renderAvailabilityGrid(); // "already walking then" notes
     renderUpcomingWalks();
     renderCalendarDays();
     updateStats();
@@ -2509,6 +2506,7 @@ function subscribeRequests() {
     badge.textContent = unread;
     badge.style.display = unread > 0 ? 'inline' : 'none';
     renderRequests();
+    if (allWalkers.length) renderAvailabilityGrid(); // finder's request list
     updateNeedsAttentionStat();
   });
 }
@@ -4079,109 +4077,216 @@ function renderWalkersTable() {
   }).join('');
 }
 
-// ── AVAILABILITY GRID ─────────────────────────────────────────────────────────
+// ── FIND A WALKER + WEEKLY AVAILABILITY ───────────────────────────────────────
+// Pick several days and one time (or an open membership request, which fills
+// both in) and every active walker is ranked by how many of those days they
+// cover. Matching cells are colored in the weekly grid below.
+const AVAIL_DAY_SHORT = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+const availFind = { days: new Set(), slot: '', upcoming: false, requestId: '' };
+
+// The 'YYYY-MM-DD' a round of submitted-but-not-yet-active schedules starts,
+// or null when nobody has one waiting.
+function nextScheduleStart() {
+  return allWalkers.filter(w => w.status !== 'inactive')
+    .map(w => w.upcomingAvailability?.hourlyAvailability && w.upcomingAvailability.effectiveDate)
+    .filter(Boolean).sort()[0] || null;
+}
+
+// One walker's week: { hours: day -> [start hours], night: day -> bool }.
+// approx = never submitted hours, so these come from their old walk slots.
+// notUpdated = looking at the next schedule but they haven't sent one, so
+// this is still their current one.
+function walkerWeek(w, upcoming) {
+  const next = upcoming && w.upcomingAvailability?.hourlyAvailability ? w.upcomingAvailability : null;
+  const src = next || w;
+  const hourly = next ? next.hourlyAvailability : (w.availabilityConfirmedAt && w.hourlyAvailability);
+  return {
+    hours: day => hourly ? (hourly[day] || []) : (w.availability?.[day] || []).flatMap(s => rangeHours(WALK_TIME_SLOT_RANGES[s])),
+    night: day => src.overnightAvailability ? !!src.overnightAvailability[day] : !!w.availableForOvernights,
+    approx: !hourly,
+    notUpdated: !!upcoming && !next,
+  };
+}
+
+function weekCoverage(week, day, slot) {
+  if (slot === 'overnight') return week.night(day) ? 'full' : 'none';
+  return rangeCoverage(week.hours(day), rangeHours(WALK_TIME_SLOT_RANGES[slot]));
+}
+
+// Membership requests still being worked on, with their days and time read
+// from whichever shape they came in: the public form's "Monday, Tuesday" +
+// "Early Afternoon" strings, the portal's requestedWalkDays/requestedTimeSlot,
+// or the member's own confirmed schedule once the account exists.
+function openWalkRequests() {
+  const toDays = list => list.map(d => String(d).trim().toLowerCase().slice(0, 3)).filter(d => AVAILABILITY_DAYS.includes(d));
+  return allRequests.filter(r => r.type === 'membership_request' && !['declined', 'cancelled', 'confirmed'].includes(r.status)).map(r => {
+    const m = r.memberId ? allMembers.find(x => x.id === String(r.memberId).trim()) : null;
+    if (m?.initialWalksGenerated && !Array.isArray(r.requestedWalkDays)) return null;
+    const portal = Array.isArray(r.requestedWalkDays);
+    const confirmed = !portal && Array.isArray(m?.defaultWalkDays) && m.defaultWalkDays.length > 0;
+    const days = toDays(portal ? r.requestedWalkDays : confirmed ? m.defaultWalkDays : String(r.days || '').split(','));
+    const slot = String((portal ? r.requestedTimeSlot : confirmed ? m.defaultTimeSlot : r.timeWindow) || '').trim().toLowerCase().replace(/\s+/g, '-');
+    if (!days.length || !WALK_TIME_SLOTS.includes(slot)) return null;
+    const name = r.ownerName || m?.name || r.memberName || 'Request';
+    const dog = r.dogs?.[0]?.name || r.dogName || memberDogNames(m);
+    const ordered = AVAILABILITY_DAYS.filter(d => days.includes(d));
+    return { id: r.id, days: ordered, slot, start: dateKey(r.startDate),
+      label: `${name}${dog ? ` (${dog})` : ''}: ${ordered.map(d => AVAIL_DAY_SHORT[d]).join(', ')}, ${WALK_TIME_SLOT_LABELS[slot].toLowerCase()}` };
+  }).filter(Boolean);
+}
+
+window.toggleFindDay = day => {
+  availFind.days.has(day) ? availFind.days.delete(day) : availFind.days.add(day);
+  availFind.requestId = '';
+  renderAvailabilityGrid();
+};
+window.setFindSlot = slot => {
+  availFind.slot = availFind.slot === slot ? '' : slot;
+  availFind.requestId = '';
+  renderAvailabilityGrid();
+};
+window.setFindSchedule = upcoming => { availFind.upcoming = upcoming; renderAvailabilityGrid(); };
+window.clearFind = () => {
+  availFind.days.clear(); availFind.slot = ''; availFind.requestId = '';
+  renderAvailabilityGrid();
+};
+window.setFindRequest = id => {
+  const r = openWalkRequests().find(x => x.id === id);
+  if (!r) return clearFind();
+  availFind.requestId = id;
+  availFind.days = new Set(r.days);
+  availFind.slot = r.slot;
+  // Judge them on the schedule that will be running when the walks start.
+  const next = nextScheduleStart();
+  availFind.upcoming = !!next && (r.start || dateKey(new Date())) >= next;
+  renderAvailabilityGrid();
+};
+
 function renderAvailabilityGrid() {
   const container = document.getElementById('availabilityGrid');
-  if (!allWalkers.length) { container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-light);">No walkers yet.</div>'; return; }
-  const days = ['mon','tue','wed','thu','fri','sat','sun'];
-  const dayLabels = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-  const slots = WALK_TIME_SLOTS;
+  const walkers = assignableWalkers(allWalkers);
+  if (!walkers.length) { container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-light);">No walkers yet.</div>'; return; }
+  const next = nextScheduleStart();
+  if (!next) availFind.upcoming = false;
+  const { days, slot, upcoming } = availFind;
   const dotColors = ['#C17B6F','#8FA8A2','#2D6A40','#3730A3','#92400E'];
 
-  // "Who's free" finder: pick a day and slot, list the walkers who have
-  // it, and outline the matching chip in the grid below.
-  const slotSelect = document.getElementById('availFinderSlot');
-  if (slotSelect.options.length === 1) {
-    slotSelect.insertAdjacentHTML('beforeend', slots.map(s =>
-      `<option value="${s}">${WALK_TIME_SLOT_LABELS[s]} (${WALK_TIME_SLOT_RANGES[s]})</option>`).join(''));
-  }
-  const findDay = document.getElementById('availFinderDay').value;
-  const findSlot = slotSelect.value;
-  const resultEl = document.getElementById('availFinderResult');
-  if (findDay && findSlot) {
-    const free = allWalkers.filter(w => (w.availability?.[findDay] || []).includes(findSlot));
-    const dayName = document.getElementById('availFinderDay').selectedOptions[0].text;
-    const when = `${dayName} ${WALK_TIME_SLOT_LABELS[findSlot].toLowerCase()}`;
-    resultEl.innerHTML = free.length
-      ? `<strong>${free.length}</strong> available ${escapeHtml(when)}: ${free.map(w => escapeHtml(w.name)).join(', ')}`
-      : `Nobody is available ${escapeHtml(when)}.`;
-  } else {
-    resultEl.innerHTML = '';
-  }
+  renderWalkerFinder(walkers, next);
 
-  container.innerHTML = allWalkers.map((w, i) => {
-    const avail = w.availability || {};
-    // Walkers who've submitted hourly availability show their actual hours;
-    // everyone else keeps the walk-slot chips they're still scheduled by.
-    const hourly = w.availabilityConfirmedAt && w.hourlyAvailability;
-    // Same fallback as openWalkerDetail's grid — a walker who's never had
-    // the new per-day field saved yet shows every day from their old
-    // blanket availableForOvernights boolean instead of reading as blank.
-    const overnightAvail = w.overnightAvailability || null;
-    const isOvernightDay = (day) => overnightAvail ? !!overnightAvail[day] : !!w.availableForOvernights;
+  document.getElementById('availGridTitle').textContent = upcoming ? `Weekly availability starting ${fmtUpcomingStart(next)}` : 'Weekly availability';
+  document.querySelectorAll('.availability-header-cell[data-col]').forEach(c => c.classList.toggle('dim', days.size > 0 && !days.has(c.dataset.col)));
+
+  container.innerHTML = walkers.map((w, i) => {
+    const week = walkerWeek(w, upcoming);
+    const note = week.approx ? 'old walk slots' : week.notUpdated ? 'current hours, no new ones sent' : '';
     return `<div class="availability-row">
       <div class="availability-walker">
-        <div class="walker-dot" style="background:${dotColors[i % dotColors.length]};"></div>
-        ${escapeHtml(w.name.split(' ')[0])}
+        <div class="walker-dot" style="background:${dotColors[i % dotColors.length]};flex-shrink:0;"></div>
+        <div>${escapeHtml((w.name || w.id).split(' ')[0])}${note ? `<small>${note}</small>` : ''}</div>
       </div>
-      ${days.map((day, di) => {
-        const dayAvail = avail[day] || [];
-        if (hourly) {
-          const hrs = hourly[day] || [];
-          if (!hrs.length) return `<div class="availability-slot" data-day="${dayLabels[di]}"><div class="slot-unavailable">Off</div></div>`;
-          const set = new Set(hrs);
-          const match = day === findDay && findSlot && dayAvail.includes(findSlot);
-          return `<div class="availability-slot" data-day="${dayLabels[di]}"><div style="min-width:110px;">
-            <div class="hour-strip${match ? ' match' : ''}" title="${escapeHtml(summarizeHours(hrs))}">${AVAILABILITY_HOURS.map(h => `<span class="${set.has(h) ? 'on' : ''}"></span>`).join('')}</div>
-            <div class="hour-summary">${escapeHtml(summarizeHours(hrs))}</div>
-          </div></div>`;
-        }
-        if (!slots.some(s => dayAvail.includes(s))) {
-          return `<div class="availability-slot" data-day="${dayLabels[di]}"><div class="slot-unavailable">Off</div></div>`;
-        }
-        const chips = slots.map(s => {
-          const on = dayAvail.includes(s);
-          const match = on && day === findDay && s === findSlot;
-          return `<div class="slot-chip ${on ? 'on' : 'off'}${match ? ' match' : ''}" title="${WALK_TIME_SLOT_LABELS[s]} (${WALK_TIME_SLOT_RANGES[s]})">${WALK_TIME_SLOT_RANGES[s]}</div>`;
-        }).join('');
-        return `<div class="availability-slot" data-day="${dayLabels[di]}"><div class="slot-chips">${chips}</div></div>`;
-      }).join('')}
-    </div>
-    <div class="availability-row availability-row-overnight">
-      <div class="availability-walker-sub">Overnight</div>
-      ${days.map((day, di) => {
-        const on = isOvernightDay(day);
-        const cls = on ? 'slot-available' : 'slot-unavailable';
-        return `<div class="availability-slot" data-day="${dayLabels[di]}"><div class="${cls}">${on ? 'Yes' : 'Off'}</div></div>`;
+      ${AVAILABILITY_DAYS.map(day => {
+        const hrs = week.hours(day), night = week.night(day);
+        const cov = slot && days.has(day) ? weekCoverage(week, day, slot) : '';
+        const cls = cov === 'full' || cov === 'partial' ? ` ${cov}` : !hrs.length && !night ? ' none' : '';
+        const ranges = hrs.length ? summarizeHours(hrs).split(', ').map(t => `<div>${escapeHtml(t)}</div>`).join('') : '<div style="opacity:0.5;">–</div>';
+        return `<div class="availability-slot${days.size && !days.has(day) ? ' dim' : ''}" data-day="${AVAIL_DAY_SHORT[day]}"><div class="avail-hours${cls}">${ranges}${night ? '<span class="night">Overnight</span>' : ''}</div></div>`;
       }).join('')}
     </div>`;
   }).join('');
 
-  renderAvailabilityDayHours(findDay, findSlot);
+  renderAvailabilityDayHours(walkers, days.size === 1 ? [...days][0] : '', slot === 'overnight' ? '' : slot);
 }
 
-// Hour-by-hour table for the day picked in the "Who's free" finder: one row
+function renderWalkerFinder(walkers, next) {
+  const { days, slot, upcoming, requestId } = availFind;
+  const requests = openWalkRequests();
+  const btn = (on, call, text) => `<button type="button" class="af-btn${on ? ' on' : ''}" aria-pressed="${on}" onclick="${call}">${text}</button>`;
+  const picked = AVAILABILITY_DAYS.filter(d => days.has(d));
+
+  let results = '<div class="af-hint">Pick the days and a time to see who fits best.</div>';
+  if (picked.length && slot) {
+    // The next 4 weeks of those days, from the request's start date or the
+    // new schedule's if later than today: time off and walks already on the
+    // calendar are checked against these.
+    const today = dateKey(new Date());
+    const from = [today, upcoming ? next : '', requests.find(r => r.id === requestId)?.start || ''].sort().pop();
+    const dates = [];
+    for (let i = 0, d = bookingDay(from); i < 28; i++, d.setDate(d.getDate() + 1)) {
+      if (days.has(availabilityDayKey(d))) dates.push(dateKey(d));
+    }
+    const dateSet = new Set(dates);
+    const need = slot === 'overnight' ? [] : rangeHours(WALK_TIME_SLOT_RANGES[slot]);
+    const ranked = walkers.map(w => {
+      const week = walkerWeek(w, upcoming);
+      const perDay = picked.map(day => {
+        const cov = weekCoverage(week, day, slot);
+        const have = need.filter(h => week.hours(day).includes(h));
+        return { day, cov, have };
+      });
+      // Dogs they already walk at this time: name -> days
+      const busy = {};
+      if (slot !== 'overnight') allWalks.forEach(wk => {
+        if ((wk.walkerId || '').trim() !== w.id || wk.timeSlot !== slot || wk.status === 'cancelled' || !dateSet.has(dateKey(wk.date))) return;
+        const m = allMembers.find(x => x.id === (wk.memberId || '').trim());
+        const name = memberDogNames(m) || m?.name || 'Walk';
+        (busy[name] ||= new Set()).add(availabilityDayKey(dateKey(wk.date)));
+      });
+      return { w, week, perDay, busy,
+        full: perDay.filter(p => p.cov === 'full').length,
+        partial: perDay.filter(p => p.cov === 'partial').length,
+        hours: perDay.reduce((n, p) => n + p.have.length, 0),
+        load: Object.values(busy).reduce((n, set) => n + set.size, 0),
+        off: dates.filter(k => walkerOffOn(w, k)) };
+    }).sort((a, b) => (b.full + b.partial / 2) - (a.full + a.partial / 2) || b.full - a.full || b.hours - a.hours || a.off.length - b.off.length || a.load - b.load || (a.w.name || '').localeCompare(b.w.name || ''));
+    const fits = ranked.filter(r => r.full || r.partial);
+    const out = ranked.filter(r => !r.full && !r.partial);
+    const dayList = set => AVAILABILITY_DAYS.filter(d => set.has(d)).map(d => AVAIL_DAY_SHORT[d]).join(', ');
+    results = fits.map(r => `<div class="fit-row">
+      <div>
+        <div class="fit-name" onclick="openWalkerDetail('${r.w.id}')">${escapeHtml(r.w.name || r.w.id)}</div>
+        <div class="fit-count${r.full === picked.length ? ' all' : ''}">${r.full === picked.length ? (picked.length === 1 ? (slot === 'overnight' ? 'Free overnight' : 'Free the whole window') : `Free all ${picked.length} days`) : [r.full ? `${r.full} of ${picked.length} days` : '', r.partial ? `${r.partial} partly free` : ''].filter(Boolean).join(', ')}</div>
+      </div>
+      <div>
+        <div class="fit-days">${r.perDay.map(p => `<span class="fit-day ${p.cov}">${AVAIL_DAY_SHORT[p.day]}${p.cov === 'partial' ? ` ${escapeHtml(summarizeHours(p.have))} only` : ''}</span>`).join('')}</div>
+        ${Object.keys(r.busy).length ? `<div class="fit-note">Already walking then: ${escapeHtml(Object.entries(r.busy).map(([n, set]) => `${n} (${dayList(set)})`).join(', '))}</div>` : ''}
+        ${r.off.length ? `<div class="fit-note warn">⚠ Off ${escapeHtml(fmtDateKeyRanges(r.off))}</div>` : ''}
+        ${r.week.approx ? '<div class="fit-note warn">Going by old walk slots. No hours submitted yet.</div>' : r.week.notUpdated ? '<div class="fit-note warn">Going by current hours. No new schedule submitted yet.</div>' : ''}
+      </div>
+    </div>`).join('')
+      + (out.length ? `<div class="fit-row" style="display:block;"><span class="af-hint">Not free ${picked.length === 1 ? 'then' : 'on any of those days'}: ${escapeHtml(out.map(r => r.w.name || r.w.id).join(', '))}</span></div>` : '');
+  }
+
+  document.getElementById('availFinder').innerHTML = `
+    ${requests.length ? `<div class="af-row"><span class="af-label">Request</span>
+      <select aria-label="Fill in from a membership request" onchange="setFindRequest(this.value)"><option value="">Choose a request, or pick days below</option>
+      ${requests.map(r => `<option value="${escapeHtml(r.id)}" ${r.id === requestId ? 'selected' : ''}>${escapeHtml(r.label)}</option>`).join('')}</select></div>` : ''}
+    <div class="af-row"><span class="af-label">Days</span>${AVAILABILITY_DAYS.map(d => btn(days.has(d), `toggleFindDay('${d}')`, AVAIL_DAY_SHORT[d])).join('')}</div>
+    <div class="af-row"><span class="af-label">Time</span>${WALK_TIME_SLOTS.map(s => btn(slot === s, `setFindSlot('${s}')`, `${WALK_TIME_SLOT_LABELS[s]} (${WALK_TIME_SLOT_RANGES[s]})`)).join('')}${btn(slot === 'overnight', "setFindSlot('overnight')", 'Overnight')}</div>
+    ${next ? `<div class="af-row"><span class="af-label">Schedule</span>${btn(!upcoming, 'setFindSchedule(false)', 'Current')}${btn(upcoming, 'setFindSchedule(true)', `Starting ${escapeHtml(fmtUpcomingStart(next))}`)}</div>` : ''}
+    ${picked.length || slot ? '<div class="af-row"><button type="button" class="af-clear" style="padding-left:0;" onclick="clearFind()">Clear</button></div>' : ''}
+    ${results}`;
+}
+
+// Hour-by-hour table when exactly one day is picked in the finder: one row
 // per walker, one column per hour 7am–10pm, plus overnight and a count of
 // who's free each hour. Walkers who haven't submitted hourly availability
 // are shown from their old walk slots (dashed — approximate, since a slot
 // only says they can take a walk somewhere in that window).
-function renderAvailabilityDayHours(day, slot) {
+function renderAvailabilityDayHours(walkers, day, slot) {
   const el = document.getElementById('availDayHours');
   if (!day) { el.style.display = 'none'; el.innerHTML = ''; return; }
-  const dayName = document.getElementById('availFinderDay').selectedOptions[0].text;
+  const dayName = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }[day];
   const hl = new Set(slot ? rangeHours(WALK_TIME_SLOT_RANGES[slot]) : []);
   const counts = Object.fromEntries(AVAILABILITY_HOURS.map(h => [h, 0]));
   let nightCount = 0;
-  const rows = allWalkers.map(w => {
-    const hourly = w.availabilityConfirmedAt && w.hourlyAvailability;
-    const hours = new Set(hourly
-      ? (hourly[day] || [])
-      : (w.availability?.[day] || []).flatMap(s => rangeHours(WALK_TIME_SLOT_RANGES[s])));
-    const night = w.overnightAvailability ? !!w.overnightAvailability[day] : !!w.availableForOvernights;
+  const rows = walkers.map(w => {
+    const week = walkerWeek(w, availFind.upcoming);
+    const hours = new Set(week.hours(day));
+    const night = week.night(day);
     if (night) nightCount++;
     hours.forEach(h => { if (h in counts) counts[h]++; });
-    const onCls = hourly ? 'on' : 'approx';
-    return `<div class="dh-name" title="${escapeHtml(w.name)}">${escapeHtml(w.name)}${hourly ? '' : '<small>old walk slots</small>'}</div>
+    const onCls = week.approx ? 'approx' : 'on';
+    return `<div class="dh-name" title="${escapeHtml(w.name)}">${escapeHtml(w.name)}${week.approx ? '<small>old walk slots</small>' : ''}</div>
       ${AVAILABILITY_HOURS.map(h => `<div class="dh-cell${hours.has(h) ? ' ' + onCls : ''}${hl.has(h) ? ' hl' : ''}" title="${escapeHtml(w.name)} · ${dayName} ${hourBlockLabel(h)}: ${hours.has(h) ? 'free' : 'not free'}"></div>`).join('')}
       <div class="${night ? 'slot-available' : 'slot-unavailable'}" style="font-size:10px;padding:3px 0;text-align:center;">${night ? 'Yes' : 'Off'}</div>`;
   }).join('');
