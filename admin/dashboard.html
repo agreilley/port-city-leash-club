@@ -181,7 +181,14 @@
   .todo-followers { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 6px; font-size: 12px; color: var(--text-light); }
   .todo-follower { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
   .todo-follower-label { width: 58px; }
-  .todo-follower-change { flex-basis: 100%; }
+  .todo-chart { position: relative; display: block; flex-basis: 100%; max-width: 300px; margin-top: 2px; touch-action: pan-y; }
+  .todo-chart svg { display: block; width: 100%; height: auto; }
+  .todo-chart-base { stroke: rgba(0,0,0,0.1); stroke-width: 1; }
+  .todo-chart-cross { stroke: rgba(0,0,0,0.2); stroke-width: 1; }
+  .todo-chart-line { fill: none; stroke: var(--rust); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .todo-chart-dot { fill: var(--rust); stroke: white; stroke-width: 2; }
+  .todo-chart-ends { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; }
+  .todo-chart-tip { position: absolute; bottom: 100%; background: var(--navy); color: white; border-radius: 4px; padding: 3px 8px; font-size: 11px; white-space: nowrap; pointer-events: none; z-index: 5; }
   .todo-date { width: auto; background: white; color: var(--text-light); }
   .todo-remove { border: none; background: none; color: var(--text-light); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
   .todo-remove:hover { color: var(--rust-dark); }
@@ -3176,31 +3183,73 @@ function renderTodoWeekly() {
 }
 
 // Each count is saved with the day it was taken (<field>Date, YYYY-MM-DD), so
-// growth is measured between real dates whatever day it's logged. Week docs
-// from before 2026-12-29 have no date: those show as "week of" their Monday
-// and never get a weekly pace.
-function todoFollowerPrevious(field, weekKey) {
+// the chart plots real dates whatever day it's logged. Week docs from before
+// 2026-12-29 may have no date: those sit on their Monday, labeled "Week of".
+// The ranges in FOLLOWER_HISTORY aren't exact numbers, so they're skipped.
+function todoFollowerEntries(field) {
   const platform = field === 'facebookFollowers' ? 'facebook' : 'instagram';
-  const entries = [
-    ...FOLLOWER_HISTORY.map(h => ({ count: h[platform], date: h.date, sort: h.date })),
-    ...Object.entries(todoWeeks).filter(([k]) => k < weekKey)
-      .map(([k, w]) => ({ count: w[field], date: w[`${field}Date`] || null, week: k, sort: w[`${field}Date`] || k })),
-  ].filter(e => typeof e.count === 'number').sort((a, b) => a.sort.localeCompare(b.sort));
+  return [
+    ...FOLLOWER_HISTORY.map(h => ({ count: h[platform], day: h.date, label: h.label, dated: true })),
+    ...Object.entries(todoWeeks).map(([k, w]) => ({ count: w[field], day: w[`${field}Date`] || k, dated: !!w[`${field}Date`], week: k })),
+  ].filter(e => typeof e.count === 'number').sort((a, b) => a.day.localeCompare(b.day));
+}
+
+function todoFollowerPrevious(field, weekKey) {
+  const entries = todoFollowerEntries(field).filter(e => !e.week || e.week < weekKey);
   return entries[entries.length - 1] || null;
 }
 
-function todoFollowerChange(count, date, prev) {
-  if (typeof count !== 'number' || !prev) return '';
-  const fmt = (key) => bookingDay(key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const diff = count - prev.count;
-  const change = `${diff > 0 ? '+' : diff < 0 ? '−' : ''}${diff === 0 ? 'No change' : Math.abs(diff)} since ${prev.date ? fmt(prev.date) : `week of ${fmt(prev.week)}`}`;
-  if (!date || !prev.date) return change;
-  const days = Math.round((bookingDay(date) - bookingDay(prev.date)) / 86400000);
-  // Under 5 days a weekly pace is mostly noise; at 7 it's the change itself.
-  if (days < 5 || days === 7 || diff === 0) return days > 0 ? `${change} (${days} day${days === 1 ? '' : 's'})` : change;
-  const pace = Math.round(Math.abs(diff) / days * 7);
-  return `${change} (${days} days, ${pace ? `about ${diff < 0 ? '−' : ''}${pace}` : 'less than 1'} a week)`;
+// Small line chart, one per platform, each on its own scale from zero.
+function todoFollowerChart(label, field) {
+  const entries = todoFollowerEntries(field);
+  if (entries.length < 2) return '';
+  const W = 240, H = 56, PAD = 6;
+  const t = (e) => bookingDay(e.day).getTime();
+  const t0 = t(entries[0]), span = t(entries[entries.length - 1]) - t0 || 1;
+  const max = Math.max(...entries.map(e => e.count)) || 1;
+  const when = (e) => e.label || `${e.dated ? '' : 'Week of '}${bookingDay(e.day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+  const pts = entries.map(e => ({
+    x: +(PAD + (t(e) - t0) / span * (W - PAD * 2)).toFixed(1),
+    y: +(H - PAD - e.count / max * (H - PAD * 2)).toFixed(1),
+    text: `${when(e)}: ${e.count}`,
+  }));
+  const first = pts[0], last = pts[pts.length - 1];
+  return `
+            <span class="todo-chart" data-points="${escapeHtml(JSON.stringify(pts))}" onpointermove="todoChartHover(this, event)" onpointerdown="todoChartHover(this, event)" onpointerleave="todoChartLeave(this)">
+              <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`${label} followers over time. ${pts.map(p => p.text).join(', ')}`)}">
+                <line class="todo-chart-base" x1="${PAD}" x2="${W - PAD}" y1="${H - PAD}" y2="${H - PAD}"/>
+                <line class="todo-chart-cross" y1="0" y2="${H - PAD}" visibility="hidden"/>
+                <polyline class="todo-chart-line" points="${pts.map(p => `${p.x},${p.y}`).join(' ')}"/>
+                <circle class="todo-chart-dot" cx="${last.x}" cy="${last.y}" r="4"/>
+              </svg>
+              <span class="todo-chart-ends"><span>${escapeHtml(first.text)}</span><span>${escapeHtml(last.text)}</span></span>
+              <span class="todo-chart-tip" hidden></span>
+            </span>`;
 }
+
+function todoChartMark(el, p, active) {
+  const dot = el.querySelector('.todo-chart-dot'), cross = el.querySelector('.todo-chart-cross');
+  dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
+  cross.setAttribute('x1', p.x); cross.setAttribute('x2', p.x);
+  cross.setAttribute('visibility', active ? 'visible' : 'hidden');
+}
+// Snaps to the logged count nearest the pointer.
+window.todoChartHover = (el, ev) => {
+  const box = el.querySelector('svg').getBoundingClientRect();
+  const x = (ev.clientX - box.left) / box.width * 240;
+  const p = JSON.parse(el.dataset.points).reduce((a, b) => Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a);
+  todoChartMark(el, p, true);
+  const tip = el.querySelector('.todo-chart-tip');
+  tip.textContent = p.text;
+  tip.hidden = false;
+  const left = p.x / 240 * box.width - tip.offsetWidth / 2;
+  tip.style.left = `${Math.max(0, Math.min(left, box.width - tip.offsetWidth))}px`;
+};
+window.todoChartLeave = (el) => {
+  const pts = JSON.parse(el.dataset.points);
+  todoChartMark(el, pts[pts.length - 1], false);
+  el.querySelector('.todo-chart-tip').hidden = true;
+};
 
 function renderTodoFollowers(week, weekKey) {
   const dayLabel = (key) => todoShortDate(bookingDay(key));
@@ -3214,7 +3263,6 @@ function renderTodoFollowers(week, weekKey) {
       return todoDayKey(d);
     });
     if (date && !days.includes(date)) days.push(date);
-    const change = todoFollowerChange(count, date, todoFollowerPrevious(field, weekKey));
     return `
           <span class="todo-follower">
             <span class="todo-follower-label">${label}</span>
@@ -3223,10 +3271,10 @@ function renderTodoFollowers(week, weekKey) {
               ${date ? '' : '<option value="" selected>Add date</option>'}
               ${days.map(k => `<option value="${escapeHtml(k)}"${k === date ? ' selected' : ''}>${dayLabel(k)}</option>`).join('')}
             </select>` : ''}
-            ${change ? `<span class="todo-follower-change">${change}</span>` : ''}
+            ${todoFollowerChart(label, field)}
           </span>`;
   };
-  const prevText = (label, prev) => prev ? { when: prev.date ? dayLabel(prev.date) : `week of ${bookingDay(prev.week).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, what: `${label} ${prev.count}` } : null;
+  const prevText = (label, prev) => prev ? { when: prev.dated ? dayLabel(prev.day) : `week of ${bookingDay(prev.week).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, what: `${label} ${prev.count}` } : null;
   const prevs = [
     prevText('Facebook', todoFollowerPrevious('facebookFollowers', weekKey)),
     prevText('Instagram', todoFollowerPrevious('instagramFollowers', weekKey)),
