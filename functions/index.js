@@ -5591,12 +5591,14 @@ async function issueReferralCredit(stripe, memberId, memberData, amountCents) {
 // Shared expiry check for a referralCodes doc — the ONE place this logic
 // lives, called identically from validateReferralCode (signup-time,
 // client-facing pre-check) and resolveNewMemberReferralDiscount (charge-time
-// resolution), so a code can never validate cleanly at signup and then fail
-// at charge time (or vice versa) because the two checks drifted apart.
+// resolution). "Expires" means book by, not use by: signup checks the code
+// against now, while charge time checks it against when the code was put on
+// the request (referralCodeEnteredAtMs), so a January booking for a March trip
+// keeps a code that ended January 31.
 // codeData.expiresAt is optional — existing $50 partner/member-referral
 // codes never set it and so never expire; only codes that set it (e.g. the
 // $20 email-capture offer, at 90 days) are subject to this check at all.
-function isReferralCodeExpired(codeData) {
+function isReferralCodeExpired(codeData, asOfMs = Date.now()) {
   if (!codeData.expiresAt) return false;
   // expiresAt is only ever written by this codebase as a Firestore
   // Timestamp (Timestamp.fromMillis in runGenerateEmailCaptureCode) — but a
@@ -5609,7 +5611,19 @@ function isReferralCodeExpired(codeData) {
     console.warn(`isReferralCodeExpired: expiresAt is not a Firestore Timestamp (got ${typeof codeData.expiresAt}) — treating as not expired.`, codeData.expiresAt);
     return false;
   }
-  return codeData.expiresAt.toMillis() < Date.now();
+  return codeData.expiresAt.toMillis() < asOfMs;
+}
+
+// When a code was put on the request it came in with: the moment admin added
+// it, or else when the request itself was saved (Firestore's own createTime,
+// not the client-written createdAt). Falls back to now if there's no request
+// to check, which leaves the expiry judged the strict way.
+async function referralCodeEnteredAtMs(submissionId, code) {
+  if (!submissionId) return Date.now();
+  const snap = await db.collection('submissions').doc(submissionId).get();
+  if (!snap.exists || snap.data().referredByCode !== code) return Date.now();
+  const addedAt = snap.data().referralCodeAddedAt;
+  return typeof addedAt?.toMillis === 'function' ? addedAt.toMillis() : snap.createTime.toMillis();
 }
 
 // Pure read: decides whether memberId's referral code entitles them to the
@@ -5637,8 +5651,9 @@ async function resolveNewMemberReferralDiscount(memberId, billingData, memberDat
     return NONE;
   }
   const codeData = codeSnap.data();
-  if (isReferralCodeExpired(codeData)) {
-    console.warn(`resolveNewMemberReferralDiscount: referredByCode ${referredByCode} expired for member ${memberId} — no discount.`);
+  if (isReferralCodeExpired(codeData)
+      && isReferralCodeExpired(codeData, await referralCodeEnteredAtMs(billingData.referralSubmissionId, referredByCode))) {
+    console.warn(`resolveNewMemberReferralDiscount: referredByCode ${referredByCode} expired before it was used on a request for member ${memberId} — no discount.`);
     return NONE;
   }
   // Friends & Family codes don't participate in this decision at all — they
