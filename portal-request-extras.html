@@ -190,8 +190,8 @@
           <div class="field" id="serviceField" style="grid-column: 1 / -1;">
             <label>Service</label>
             <select id="serviceSelect" name="service" onchange="updateServiceFields()">
-              <option value="overnight">Overnight Stay · $115/night</option>
-              <option value="checkin">Drop-In Visit · $25/visit</option>
+              <option value="overnight">Overnight Stay · $140/night</option>
+              <option value="checkin">Drop-In Visit · $27/visit</option>
               <!-- Walk option text (and price) is filled in once the member's
                    tier is known — see setWalkOptionLabels(). -->
               <option value="walk">Extra Walk · 30 minutes</option>
@@ -277,7 +277,7 @@
 
 <script type="module">
   import { createVisitTimePicker } from '/js/visit-time-picker.js';
-  import { SERVICE_PRICES, calculateServiceTotal, estimateDateRange, calculateDropInScheduleTotal, calculateAddOnDropInTotal, calculateHolidaySurcharge, HOLIDAY_RATE_PERCENT, applyTravelDiscount, isTravelDiscountService } from './pricing.js';
+  import { SERVICE_PRICES, servicePriceAt, priceDateFor, calculateServiceTotal, estimateDateRange, calculateDropInScheduleTotal, calculateAddOnDropInTotal, calculateHolidaySurcharge, HOLIDAY_RATE_PERCENT, applyTravelDiscount, isTravelDiscountService } from './pricing.js';
   import { createCreditPreview, creditLines, money } from '/js/portal-credits.js';
   import { WALK_TIME_SLOTS, WALK_TIME_SLOT_LABELS, WALK_TIME_SLOT_RANGES } from './time-slots.js';
   import { showSuccess, showError } from '/js/status.js';
@@ -298,6 +298,8 @@
   let _walkDates = new Map(); // 'YYYY-MM-DD' -> status of the walk already on that day
   // Active Friends & Family percent (js/portal-credits.js), 0 if none.
   let _travelDiscountPercent = 0;
+  // Which prices this client gets (priceDateFor, pricing.js) — null is today's.
+  let _priceDate = null;
 
   // Discounts and credits on the summary (js/portal-credits.js). updateSummary
   // draws the price lines, then asks for credits; when they come back they're
@@ -359,7 +361,13 @@
     return `You already have a walk on ${label}. Please pick another day, or <a href="portal-extend-walk.html" style="color:inherit;">extend that walk to 45 minutes</a> instead.`;
   }
 
-  window.onMemberLoaded = ({ tier, defaultTimeSlot, walkDates, travelDiscountPercent }) => {
+  window.onMemberLoaded = ({ tier, defaultTimeSlot, walkDates, travelDiscountPercent, ratesLockedThrough }) => {
+    _priceDate = priceDateFor({ ratesLockedThrough });
+    const sittingOptions = document.getElementById('serviceSelect').options;
+    for (const opt of sittingOptions) {
+      if (opt.value === 'overnight') opt.textContent = `Overnight Stay · $${servicePriceAt('overnight', _priceDate)}/night`;
+      if (opt.value === 'checkin') opt.textContent = `Drop-In Visit · $${servicePriceAt('checkin', _priceDate)}/visit`;
+    }
     _memberTier = tier || null;
     _travelDiscountPercent = travelDiscountPercent || 0;
     _walkDates = walkDates;
@@ -376,6 +384,7 @@
     mode: 'dropin',
     field: document.getElementById('visitScheduleField'),
     container: document.getElementById('visitScheduleRows'),
+    priceDate: () => _priceDate,
     onChange: () => updateSummary(),
   });
 
@@ -385,6 +394,7 @@
     mode: 'overnight',
     field: document.getElementById('overnightExtrasField'),
     container: document.getElementById('overnightExtrasRows'),
+    priceDate: () => _priceDate,
     onChange: () => updateSummary(),
   });
 
@@ -462,15 +472,15 @@
     let total, breakdown, days, totalVisits;
     if (scheduleActive) {
       ({ total, breakdown, days, totalVisits } = calculateDropInScheduleTotal({
-        schedule: dropInPicker.counts(), extraPet, medication,
+        schedule: dropInPicker.counts(), extraPet, medication, requestedAt: _priceDate,
       }));
     } else {
       ({ total, breakdown, days } = calculateServiceTotal({
-        serviceKey: service, ...range, visitsPerDay: 1, extraPet, medication,
+        serviceKey: service, ...range, visitsPerDay: 1, extraPet, medication, requestedAt: _priceDate,
       }));
       totalVisits = isCheckin ? days : null;
     }
-    const extras = calculateAddOnDropInTotal({ addOnDropIns: service === 'overnight' ? overnightPicker.split().extras : [] });
+    const extras = calculateAddOnDropInTotal({ addOnDropIns: service === 'overnight' ? overnightPicker.split().extras : [], requestedAt: _priceDate });
     total += extras.total;
     // Friends & Family discount, the same way the admin review applies it:
     // on everything but the holiday rate, which is added on top after.
@@ -484,6 +494,7 @@
       serviceKey: service, ...range,
       dropInSchedule: scheduleActive ? dropInPicker.counts() : null, visitsPerDay: 1,
       addOnDropIns: service === 'overnight' ? overnightPicker.split().extras : null,
+      requestedAt: _priceDate,
     });
     total += holiday.total;
     const holidayNotice = document.getElementById('holidayNotice');
@@ -812,7 +823,7 @@
     } catch (e) {
       console.error('Could not load billing for the discount estimate:', e);
     }
-    window.onMemberLoaded?.({ tier: memberData.tier, defaultTimeSlot: memberData.defaultTimeSlot, walkDates, travelDiscountPercent });
+    window.onMemberLoaded?.({ tier: memberData.tier, defaultTimeSlot: memberData.defaultTimeSlot, walkDates, travelDiscountPercent, ratesLockedThrough: memberData.ratesLockedThrough });
   });
 </script>
 <script type="module" src="/js/portal-nav.js"></script>

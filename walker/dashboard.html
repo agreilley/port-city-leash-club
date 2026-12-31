@@ -280,6 +280,11 @@
   </div>
   <div class="content">
     <div id="previewBanner" style="display:none;background:#FEF3C7;color:#92400E;border-radius:6px;padding:8px 12px;margin-bottom:16px;font-size:13px;font-weight:500;">Admin preview — <span id="previewBannerName"></span> (read-only)</div>
+    <!-- 2027 pay notice: January only, until dismissed. See renderPayNotice(). -->
+    <div id="payNotice" style="display:none;align-items:flex-start;justify-content:space-between;gap:12px;background:white;border:1px solid rgba(0,0,0,0.07);border-left:3px solid var(--rust);border-radius:8px;padding:14px 16px;margin-bottom:16px;font-size:14px;line-height:1.5;color:var(--navy);">
+      <div><strong style="display:block;">Pet sitting pay is going up</strong>Overnight stays now pay $<span id="payNoticeOvernight"></span> per night (was $65), and drop-in visits pay $<span id="payNoticeDropIn"></span> (was $13). This applies to anything clients request from January 1. Earlier bookings pay the previous rates, and walk pay isn't changing.</div>
+      <button type="button" onclick="dismissPayNotice()" aria-label="Dismiss" style="background:none;border:none;font-size:20px;line-height:1;color:var(--navy);cursor:pointer;padding:4px 8px;flex-shrink:0;">&times;</button>
+    </div>
 
     <!-- UPCOMING VIEW -->
     <div class="view active" id="view-upcoming">
@@ -457,7 +462,7 @@ import { getFirestore, initializeFirestore, memoryLocalCache, collection, query,
 import { getStorage, ref as storageRef, uploadBytes as fsUploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js';
 import { getFunctions, httpsCallable as fnHttpsCallable } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js';
 import { calculateEarnings, overnightEarnedSoFar, WALKER_RATES, WALKER_EXTRA_PET_FEE, WALKER_MEDICATION_FEE, visitWalkerId, isOvernightPayee, overnightClaimFor, overnightTipShare } from '../walker-pricing.js';
-import { HOLIDAY_RATE_PERCENT } from '../pricing.js';
+import { HOLIDAY_RATE_PERCENT, PRICES_2027_START_MS, timestampToMs } from '../pricing.js';
 import { WALK_TIME_SLOT_LABELS, WALK_TIME_SLOT_RANGES } from '../time-slots.js';
 import { AVAILABILITY_DAYS, AVAILABILITY_DAY_LABELS, AVAILABILITY_HOURS, hourLabel, hourBlockLabel, summarizeHours } from '../walker-availability.js';
 import { VISIT_SLOT_LABELS, visitTimeLabel, visitWindow, visitStartMinutes, buildStaySchedule, groupStayScheduleByDay, stayRowLabel, stayNightDates, nightWalkerId, stayReadyToClose, keyInstructionLabel, stayDateKey } from '../visit-slots.js';
@@ -542,6 +547,28 @@ async function verifyAdminForPreview() {
     return false;
   }
 }
+
+// 2027 pay notice, through January. Dismissing it lasts on that device. A
+// walker added after the change never had the old rates, so they don't see it.
+// Shown in admin preview too, where dismissing isn't remembered.
+const PAY_NOTICE_END_MS = Date.parse('2027-02-01T05:00:00Z');
+const PAY_NOTICE_KEY = 'payNotice2027Dismissed';
+function renderPayNotice() {
+  const now = Date.now();
+  let dismissed = false;
+  try { dismissed = !previewWalkerId && localStorage.getItem(PAY_NOTICE_KEY) === '1'; } catch (e) { /* storage blocked: just show it */ }
+  const joinedAfter = timestampToMs(walkerDoc?.createdAt) >= PRICES_2027_START_MS;
+  document.getElementById('payNoticeOvernight').textContent = WALKER_RATES.overnight;
+  document.getElementById('payNoticeDropIn').textContent = WALKER_RATES.checkin;
+  document.getElementById('payNotice').style.display =
+    now >= PRICES_2027_START_MS && now < PAY_NOTICE_END_MS && !dismissed && !joinedAfter ? 'flex' : 'none';
+}
+window.dismissPayNotice = () => {
+  if (!previewWalkerId) {
+    try { localStorage.setItem(PAY_NOTICE_KEY, '1'); } catch (e) { /* hides for this visit only */ }
+  }
+  document.getElementById('payNotice').style.display = 'none';
+};
 
 function applyPreviewModeUI() {
   const banner = document.getElementById('previewBanner');
@@ -875,6 +902,7 @@ window.signOut = () => isPreviewMode ? undefined : fbSignOut(auth).then(() => wi
 
 // ── DATA ──────────────────────────────────────────────────────────────────────
 function loadData() {
+  renderPayNotice();
   // Subscribe to this walker's walks only
   const walksQ = query(collection(db, 'walks'), where('walkerId', '==', walkerDoc.id));
   onSnapshot(walksQ, snap => {

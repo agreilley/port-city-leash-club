@@ -23,7 +23,7 @@
 // This file is the source of truth; functions/walker-pricing.js is a
 // generated copy — edit here, never there.
 
-import { getDaysBetween } from './pricing.js';
+import { getDaysBetween, timestampToMs, PRICES_2027_START_MS } from './pricing.js';
 import { stayNightDates, nightWalkerId, stayDateKey } from './visit-slots.js';
 
 const cents = (n) => Math.round(n * 100) / 100;
@@ -40,26 +40,39 @@ function holidayStamp(overnight) {
 // percent when the visit's date is a stamped holiday, else 0.
 export function holidayVisitPay(overnight, dateStr) {
   const h = holidayStamp(overnight);
-  return h && h.dates.has(dateStr) ? cents(WALKER_RATES.checkin * h.pct / 100) : 0;
+  return h && h.dates.has(dateStr) ? cents(walkerRatesFor(overnight).checkin * h.pct / 100) : 0;
 }
 
 export const WALKER_RATES = {
   standard: 16,
   extended: 24,
-  checkin: 13,
-  // $65, not the $45 base overnight rate alone — a composite figure:
-  // $45 overnight + $13 check-in + a $7 top-up, since an overnight stay
-  // includes a mid-day check-in, not just overnight-only coverage. $45
-  // alone works out to under $5/hour for 12+ hours, well below the
-  // ~$32/hour walk rate — a retention risk raised and corrected in an
-  // earlier session. Don't "simplify" this back down to $45.
-  overnight: 65,
+  // 2027 rates for pet sitting ($13 -> $14 and $65 -> $85). A booking
+  // requested before the change keeps RATES_BEFORE_2027: always read these
+  // two through walkerRatesFor(overnight).
+  checkin: 14,
+  // Composite: the night plus the included mid-day check-in. Don't
+  // "simplify" it to a night-only figure.
+  overnight: 85,
 };
+const RATES_BEFORE_2027 = { ...WALKER_RATES, checkin: 13, overnight: 65 };
+
+// The rates one reservation pays, matched to the price its client was
+// quoted (servicePriceAt, pricing.js). requestedAt is stamped on every stay
+// confirmed since the 2027 change; older stays fall back to confirmedAt, then
+// to their dates. Without this, a stay sold at the old price would pay the new
+// rate, and past months would be re-added at rates that weren't in force.
+export function walkerRatesFor(overnight) {
+  const at = [overnight?.requestedAt, overnight?.confirmedAt, overnight?.startDate].map(timestampToMs).find(Number.isFinite);
+  return at < PRICES_2027_START_MS ? RATES_BEFORE_2027 : WALKER_RATES;
+}
 
 // What a walker covering just the NIGHT of an overnight stay earns: the
 // night rate less the included midday check-in, which is its own visit
-// (paid WALKER_RATES.checkin to whoever does it). Decided 2026-10-04.
-export const WALKER_NIGHT_COVER_RATE = WALKER_RATES.overnight - WALKER_RATES.checkin;
+// (paid the check-in rate to whoever does it). Decided 2026-10-04.
+export function nightCoverRate(overnight) {
+  const rates = walkerRatesFor(overnight);
+  return rates.overnight - rates.checkin;
+}
 
 export const WALKER_EXTRA_PET_FEE = 5;
 export const WALKER_MEDICATION_FEE = 5;
@@ -107,7 +120,7 @@ export function calculateOvernightPayout(overnight) {
     ? overnight.visitSchedule.reduce((sum, d) => sum + (Number(d.visits) || 0), 0)
     : days;
 
-  const base = WALKER_RATES[key] * units;
+  const base = walkerRatesFor(overnight)[key] * units;
 
   // Paid add-on drop-ins on an overnight stay (addOnDropIns — see
   // pricing.js's calculateAddOnDropInTotal): WALKER_RATES.checkin per visit,
@@ -118,7 +131,7 @@ export function calculateOvernightPayout(overnight) {
     ? overnight.addOnDropIns.filter(d => (Number(d?.visits) || 0) > 0)
     : [];
   const addOnDropInVisits = addOnDays.reduce((sum, d) => sum + Number(d.visits), 0);
-  const addOnDropInBase = WALKER_RATES.checkin * addOnDropInVisits;
+  const addOnDropInBase = walkerRatesFor(overnight).checkin * addOnDropInVisits;
 
   const extraPetTotal = overnight.extraPet ? WALKER_EXTRA_PET_FEE * days : 0;
   const medicationTotal = overnight.medication ? WALKER_MEDICATION_FEE * days : 0;
@@ -132,10 +145,10 @@ export function calculateOvernightPayout(overnight) {
       const startStr = start instanceof Date ? start.toISOString().slice(0, 10) : '';
       const endStr = end instanceof Date ? end.toISOString().slice(0, 10) : '';
       const nights = [...h.dates].filter(d => d >= startStr && d < endStr && !skippedNights.has(d)).length;
-      holidayTotal += nights * WALKER_RATES.overnight * h.pct / 100;
-      addOnDays.forEach(d => { if (h.dates.has(d.date)) holidayTotal += Number(d.visits) * WALKER_RATES.checkin * h.pct / 100; });
+      holidayTotal += nights * walkerRatesFor(overnight).overnight * h.pct / 100;
+      addOnDays.forEach(d => { if (h.dates.has(d.date)) holidayTotal += Number(d.visits) * walkerRatesFor(overnight).checkin * h.pct / 100; });
     } else if (hasVisitSchedule) {
-      overnight.visitSchedule.forEach(d => { if (h.dates.has(d.date)) holidayTotal += (Number(d.visits) || 0) * WALKER_RATES.checkin * h.pct / 100; });
+      overnight.visitSchedule.forEach(d => { if (h.dates.has(d.date)) holidayTotal += (Number(d.visits) || 0) * walkerRatesFor(overnight).checkin * h.pct / 100; });
     }
     holidayTotal = cents(holidayTotal);
   }
@@ -183,7 +196,7 @@ export function overnightWalkerIds(overnight) {
 //   that's the booking's own base unit (baseTotal). On an overnight stay
 //   it's filed as a drop-in (dropInTotal), included check-in or paid
 //   add-on alike; the night itself always stays with the default.
-// - Each covered NIGHT (o.nights[date].walkerId) pays WALKER_NIGHT_COVER_RATE,
+// - Each covered NIGHT (o.nights[date].walkerId) pays nightCoverRate,
 //   filed as the overnight base (baseTotal), plus that night's Multiple
 //   Pets / Medication fees and holiday pay on the cover rate. A skipped
 //   night pays nobody.
@@ -209,8 +222,8 @@ export function calculateVisitCovers(overnight) {
     if (!id) return;
     const c = cover(id);
     c.visits++;
-    if (isCheckin) c.baseTotal += WALKER_RATES.checkin;
-    else c.dropInTotal += WALKER_RATES.checkin;
+    if (isCheckin) c.baseTotal += walkerRatesFor(overnight).checkin;
+    else c.dropInTotal += walkerRatesFor(overnight).checkin;
     c.holidayTotal = cents(c.holidayTotal + holidayVisitPay(overnight, v.date));
   });
 
@@ -222,10 +235,10 @@ export function calculateVisitCovers(overnight) {
       if (!id || id === def) return;
       const c = cover(id);
       c.nights++;
-      c.baseTotal += WALKER_NIGHT_COVER_RATE;
+      c.baseTotal += nightCoverRate(overnight);
       if (overnight.extraPet) c.extraPetTotal += WALKER_EXTRA_PET_FEE;
       if (overnight.medication) c.medicationTotal += WALKER_MEDICATION_FEE;
-      if (h && h.dates.has(date)) c.holidayTotal = cents(c.holidayTotal + WALKER_NIGHT_COVER_RATE * h.pct / 100);
+      if (h && h.dates.has(date)) c.holidayTotal = cents(c.holidayTotal + nightCoverRate(overnight) * h.pct / 100);
     });
   }
 
@@ -380,7 +393,7 @@ export function overnightTipShare(overnight, walkerId) {
 // Display only: pay is stamped and paid out when the stay closes, through
 // calculateOvernightPayout. The pieces here add up to that same figure:
 // - A visit pays WALKER_RATES.checkin, plus holiday pay on a holiday date.
-// - A night pays WALKER_NIGHT_COVER_RATE, plus that night's Multiple Pets /
+// - A night pays nightCoverRate, plus that night's Multiple Pets /
 //   Medication fees and holiday pay. A night and its included check-in
 //   together make the full overnight rate, whoever does each one.
 // - On a drop-in booking those per-day fees go to whoever calculateVisitCovers
@@ -399,7 +412,7 @@ export function overnightEarnedSoFar(overnight, walkerId, monthKey) {
   visits.forEach(v => {
     const date = stayDateKey(v?.date);
     if (v?.status !== 'completed' || visitWalkerId(v, overnight) !== walkerId || !inMonth(date)) return;
-    pay += WALKER_RATES.checkin + holidayVisitPay(overnight, date);
+    pay += walkerRatesFor(overnight).checkin + holidayVisitPay(overnight, date);
     if (!isCheckin || !dayFees || paidFeeDates.has(date)) return;
     const dayWalkers = new Set(visits.filter(x => stayDateKey(x?.date) === date).map(x => visitWalkerId(x, overnight)));
     const dayFeeOwner = dayWalkers.size === 1 ? [...dayWalkers][0] : (overnight.walkerId || '').trim();
@@ -412,8 +425,8 @@ export function overnightEarnedSoFar(overnight, walkerId, monthKey) {
   const h = holidayStamp(overnight);
   stayNightDates(overnight).forEach(date => {
     if (overnight.nights?.[date]?.status !== 'completed' || nightWalkerId(overnight, date) !== walkerId || !inMonth(date)) return;
-    pay += WALKER_NIGHT_COVER_RATE + dayFees;
-    if (h && h.dates.has(date)) pay += WALKER_NIGHT_COVER_RATE * h.pct / 100;
+    pay += nightCoverRate(overnight) + dayFees;
+    if (h && h.dates.has(date)) pay += nightCoverRate(overnight) * h.pct / 100;
   });
 
   // A bad date range makes calculateOvernightPayout throw. An estimate on a

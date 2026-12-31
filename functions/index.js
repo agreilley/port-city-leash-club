@@ -7223,7 +7223,7 @@ function generateOvernightVisits(reviewed, isCheckin) {
     });
   }
 
-  // True overnight stay — flat $115/night to the member, $65/night to the
+  // True overnight stay — flat $140/night to the member, $85/night to the
   // walker (a composite that already bakes in a mid-day check-in — see
   // WALKER_RATES.overnight's own comment in walker-pricing.js). Visits here
   // are OPERATIONAL TRACKING ONLY: they never feed calculateServiceTotal
@@ -7382,34 +7382,35 @@ function buildStayPlan(overnight) {
 // they're only known for a charge that already ran (the public form's
 // immediate charge) — a scheduled charge lists the confirmed total.
 async function buildStayOrder({
-  startDate, endDate, extraPet, medication, addOnDropIns, totalDollars, holidayRate = null,
+  startDate, endDate, extraPet, medication, addOnDropIns, totalDollars, holidayRate = null, requestedAt = null, ratesLocked = false,
   travelDiscountPercent = 0, referralDiscountApplied = 0, creditApplied = 0, totalLabel = 'Total',
 }) {
   const {
-    SERVICE_PRICES, EXTRA_PET_FEE, MEDICATION_FEE, calculateServiceTotal, calculateAddOnDropInTotal, applyTravelDiscount,
+    servicePriceAt, LOCKED_PRICE_DATE_MS, EXTRA_PET_FEE, MEDICATION_FEE, calculateServiceTotal, calculateAddOnDropInTotal, applyTravelDiscount,
   } = await import('./pricing.js');
+  if (ratesLocked) requestedAt = LOCKED_PRICE_DATE_MS;
   const start = startDate?.toDate ? startDate.toDate() : null;
   const end = endDate?.toDate ? endDate.toDate() : null;
   if (!start || !end) return null;
   const round = (n) => Math.round(n * 100) / 100;
-  const stay = calculateServiceTotal({ serviceKey: 'overnight-stay', startDate: start, endDate: end, extraPet, medication });
+  const stay = calculateServiceTotal({ serviceKey: 'overnight-stay', startDate: start, endDate: end, extraPet, medication, requestedAt });
   const nights = stay.days;
   const perNight = (fee) => `${nights} ${nights === 1 ? 'night' : 'nights'} \u00d7 $${fee}`;
   const monthDay = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
   const lines = [{
     label: 'Overnight stay',
-    detail: `${monthDay(start)} to ${monthDay(end)} \u00b7 ${perNight(SERVICE_PRICES['overnight-stay'].price)}`,
+    detail: `${monthDay(start)} to ${monthDay(end)} \u00b7 ${perNight(servicePriceAt('overnight-stay', requestedAt))}`,
     amount: stay.breakdown[0].amount,
   }];
   const petLine = stay.breakdown.find((b) => b.label === 'Multiple pets');
   const medLine = stay.breakdown.find((b) => b.label === 'Medication admin');
   if (petLine) lines.push({ label: 'Multiple pets', detail: perNight(EXTRA_PET_FEE), amount: petLine.amount });
   if (medLine) lines.push({ label: 'Medication administration', detail: perNight(MEDICATION_FEE), amount: medLine.amount });
-  const addOn = calculateAddOnDropInTotal({ addOnDropIns });
+  const addOn = calculateAddOnDropInTotal({ addOnDropIns, requestedAt });
   if (addOn.total) {
     lines.push({
       label: 'Extra drop-in visits',
-      detail: `${addOn.totalVisits} ${addOn.totalVisits === 1 ? 'visit' : 'visits'} \u00d7 $${SERVICE_PRICES['drop-in-visit'].price}`,
+      detail: `${addOn.totalVisits} ${addOn.totalVisits === 1 ? 'visit' : 'visits'} \u00d7 $${servicePriceAt('drop-in-visit', requestedAt)}`,
       amount: addOn.total,
     });
   }
@@ -7636,6 +7637,10 @@ async function runServiceOrOvernightBookingDoc(sub, submissionId, memberId, revi
       status: 'confirmed',
       confirmedAt: FieldValue.serverTimestamp(),
       submissionId,
+      // When the client asked, which decides the price they were quoted and
+      // the walker rate that goes with it (walkerRatesFor).
+      requestedAt: sub.createdAt || FieldValue.serverTimestamp(),
+      ...(reviewed.ratesLocked ? { ratesLocked: true } : {}),
       walkerId: '',
       extraPet: reviewed.extraPet,
       medication: reviewed.medication,
@@ -8128,6 +8133,8 @@ async function sendServiceOrOvernightConfirmationEmail(sub, submissionId, member
         medication: !!(reviewed.medication ?? reviewed.addonMedication),
         addOnDropIns: reviewed.addOnDropIns,
         holidayRate: reviewed.holidayRate || null,
+        requestedAt: reviewed.createdAt || null,
+        ratesLocked: reviewed.ratesLocked === true,
         totalDollars: reviewed.amountInDollars,
         travelDiscountPercent: reviewed.travelDiscountApplied ? (reviewed.travelDiscountPercent || 0) : 0,
         referralDiscountApplied: credits.referralDiscountApplied,
@@ -8783,8 +8790,13 @@ exports.markDatesConfirmed = onCall({ secrets: [STRIPE_SECRET_KEY, RESEND_API_KE
   // HOLIDAY_WINDOWS. Like everything else here it doesn't re-check the
   // client's amountInDollars (which already includes it).
   let holidayRate = null;
+  // A founding client's locked rates (ratesLockedThrough on the member doc)
+  // are stamped on the booking, so its emails show the price it was sold at.
+  let ratesLocked = false;
   {
-    const { calculateHolidaySurcharge, isHolidayRateRequest } = await import('./pricing.js');
+    const { calculateHolidaySurcharge, isHolidayRateRequest, ratesLockedFor, LOCKED_PRICE_DATE_MS } = await import('./pricing.js');
+    const lockSnap = await db.collection('members').doc(sub.memberId).get();
+    ratesLocked = ratesLockedFor(lockSnap.data(), sub.createdAt || null);
     const h = calculateHolidaySurcharge({
       serviceKey: service || sub.service,
       startDate: startDate ? isoDateStr(startDate.toDate()) : null,
@@ -8793,6 +8805,7 @@ exports.markDatesConfirmed = onCall({ secrets: [STRIPE_SECRET_KEY, RESEND_API_KE
       visitsPerDay: parseInt(sub.visitsPerDay, 10) || 1,
       addOnDropIns,
       eligible: isHolidayRateRequest(sub.createdAt),
+      requestedAt: ratesLocked ? LOCKED_PRICE_DATE_MS : sub.createdAt || null,
     });
     if (h.total > 0) holidayRate = { percent: h.percent, dates: h.dates, nights: h.nights, visits: h.visits, amount: h.total };
   }
@@ -8809,6 +8822,7 @@ exports.markDatesConfirmed = onCall({ secrets: [STRIPE_SECRET_KEY, RESEND_API_KE
     // calculateOvernightPayout keys off. Only used, transiently, to seed
     // that reservation's `visits` array at creation time.
     overnightVisitPlan: overnightVisitPlan || null,
+    ratesLocked,
     amountInDollars,
     // Carried through to whichever doc chargeCustomerCard eventually reads
     // (submission, directly via the {...reviewed} merge below, or the
@@ -8956,6 +8970,8 @@ exports.resendBookingConfirmationEmail = onCall({
           extraPet: !!record.extraPet, medication: !!record.medication,
           addOnDropIns: record.addOnDropIns,
           holidayRate: record.holidayRate || null,
+          requestedAt: record.requestedAt || record.confirmedAt || null,
+          ratesLocked: record.ratesLocked === true,
           totalDollars: confirmedTotal ?? undefined,
           travelDiscountPercent: record.travelDiscountApplied ? (subData?.travelDiscountPercent || 0) : 0,
           referralDiscountApplied: credits.referralDiscountApplied,
@@ -9689,7 +9705,7 @@ exports.onOvernightCompleted = onDocumentUpdated({
 
   const overnightId = event.params.overnightId;
   try {
-    const { calculateOvernightPayout, calculateVisitCovers, WALKER_RATES } = await import('./walker-pricing.js');
+    const { calculateOvernightPayout, calculateVisitCovers, walkerRatesFor } = await import('./walker-pricing.js');
     const payout = calculateOvernightPayout(after);
     // Walkers who covered individual visits, and what each earns — the
     // default walker's share is the rest (overnightPayoutShare). Stamped
@@ -9699,7 +9715,7 @@ exports.onOvernightCompleted = onDocumentUpdated({
     await event.data.after.ref.update({
       payout: {
         rateKey: payout.key,
-        rate: WALKER_RATES[payout.key],
+        rate: walkerRatesFor(after)[payout.key],
         days: payout.days,
         // For a check-in paid per visit, baseTotal is rate * units (total
         // visits), not rate * days — units is stamped alongside days so the
@@ -10038,7 +10054,7 @@ function walkItemFromSnap(snap) {
 // Once other walkers can cover individual visits, each walker is paid only
 // their share (overnightPayoutShare, walker-pricing.js) and their tips
 // (overnightTipShare), so these take the walker being paid.
-function overnightItemFromSnap(snap, walkerId, { overnightPayoutShare, overnightTipShare, WALKER_RATES }) {
+function overnightItemFromSnap(snap, walkerId, { overnightPayoutShare, overnightTipShare, walkerRatesFor }) {
   const o = snap.data();
   const share = overnightPayoutShare(o, walkerId);
   const tipAmount = overnightTipShare(o, walkerId);
@@ -10047,7 +10063,7 @@ function overnightItemFromSnap(snap, walkerId, { overnightPayoutShare, overnight
     // A covering walker only ever did drop-ins, even on an overnight stay.
     type: !isDefault || o.payout.rateKey === 'checkin' ? 'checkin' : 'overnight',
     refCollection: 'overnights', refId: snap.id, date: o.startDate,
-    rateKey: isDefault ? o.payout.rateKey : 'checkin', rateApplied: isDefault ? o.payout.rate : WALKER_RATES.checkin,
+    rateKey: isDefault ? o.payout.rateKey : 'checkin', rateApplied: isDefault ? o.payout.rate : walkerRatesFor(o).checkin,
     extraPet: !!o.extraPet, medication: !!o.medication, amount: share.amount + tipAmount, tipAmount,
     ...(!isDefault ? { coveredVisits: o.payout.covers?.[walkerId]?.visits || 0 } : {}),
   };
@@ -11627,7 +11643,7 @@ exports.cancelEventTicket = onCall({ secrets: [STRIPE_SECRET_KEY, RESEND_API_KEY
 });
 
 const FRIENDS_FAMILY_DEFAULT_MAX_REDEMPTIONS = 1;
-const FRIENDS_FAMILY_DISCOUNT_PERCENT = 40;
+const FRIENDS_FAMILY_DISCOUNT_PERCENT = 25; // 40 until 2026-12-31
 
 // Admin-only Friends & Family code generation — deliberately its own
 // function, not folded into runGenerateReferralCode. That function's whole
@@ -12748,7 +12764,11 @@ function giftBookingFromOvernight(overnight) {
     const end = overnight.endDate?.toDate?.();
     visits = start && end ? Math.round((end - start) / 86400000) : 0;
   }
-  return { serviceKey, visits, travelDiscountApplied: overnight.travelDiscountApplied === true };
+  return {
+    serviceKey, visits, travelDiscountApplied: overnight.travelDiscountApplied === true,
+    requestedAt: overnight.requestedAt || overnight.confirmedAt || null,
+    ratesLocked: overnight.ratesLocked === true,
+  };
 }
 
 // Best effort, for a confirmation email's preview: no booking found just
@@ -12771,8 +12791,8 @@ async function giftBookingForSubmission(submissionId) {
 async function planGiftPackageCredit(memberId, billingData, booking, amountCents) {
   const none = { creditCents: 0, visitsUsed: 0, allocations: [] };
   if (!booking || !(booking.visits > 0) || !(amountCents > 0)) return none;
-  const { giftPackageVisitValue } = await import('./pricing.js');
-  const value = giftPackageVisitValue(booking.serviceKey);
+  const { giftPackageVisitValue, LOCKED_PRICE_DATE_MS } = await import('./pricing.js');
+  const value = giftPackageVisitValue(booking.serviceKey, booking.ratesLocked ? LOCKED_PRICE_DATE_MS : booking.requestedAt);
   if (!value) return none;
 
   const snap = await db.collection('giftPackages').where('redeemedByMemberId', '==', memberId).get();

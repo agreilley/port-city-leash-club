@@ -17,7 +17,7 @@
 // A request, not a booking: admin's review screen pre-fills from it and
 // everything can change before confirming.
 
-import { SERVICE_PRICES } from '/pricing.js';
+import { servicePriceAt } from '/pricing.js';
 import { VISIT_SLOTS, VISIT_SLOT_LABELS } from '/visit-slots.js';
 
 const OVERNIGHT_SLOTS = ['midday', 'afternoon', 'evening'];
@@ -53,7 +53,8 @@ const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 // field: the wrapper to show/hide. container: where the rows render.
 // onChange: called after any change (the page recomputes its summary).
-export function createVisitTimePicker({ field, container, mode, onChange }) {
+// priceDate: optional, returns the date to price extras by (priceDateFor, pricing.js).
+export function createVisitTimePicker({ field, container, mode, onChange, priceDate = () => null }) {
   ensureStyles();
   const overnight = mode === 'overnight';
   const options = overnight ? OVERNIGHT_SLOTS : VISIT_SLOTS;
@@ -89,7 +90,7 @@ export function createVisitTimePicker({ field, container, mode, onChange }) {
   }
 
   function render() {
-    const price = SERVICE_PRICES['drop-in-visit'].price;
+    const price = servicePriceAt('drop-in-visit', priceDate());
     const { included, extras, placed } = split();
     const n = nights();
     const rows = dates.map((d, i) => {

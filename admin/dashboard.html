@@ -1755,7 +1755,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js';
 import { getStorage, ref as storageRef, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js';
-import { giftPackageNoun, giftPackageItemSummary, GIFT_PACKAGE_OPTIONS, SERVICE_PRICES, resolveServiceKey, calculateServiceTotal, calculateWalkExtensionTotal, WALK_EXTENSION_PRICE, EXTRA_PET_FEE, MEDICATION_FEE, applyTravelDiscount, isTravelDiscountService, calculateAddOnDropInTotal, calculateHolidaySurcharge, withHolidaySurcharge, isHolidayRateRequest, holidayWindowsRunningOut } from '../pricing.js';
+import { servicePriceAt, priceDateFor, giftPackageNoun, giftPackageItemSummary, GIFT_PACKAGE_OPTIONS, SERVICE_PRICES, resolveServiceKey, calculateServiceTotal, calculateWalkExtensionTotal, WALK_EXTENSION_PRICE, EXTRA_PET_FEE, MEDICATION_FEE, applyTravelDiscount, isTravelDiscountService, calculateAddOnDropInTotal, calculateHolidaySurcharge, withHolidaySurcharge, isHolidayRateRequest, holidayWindowsRunningOut } from '../pricing.js';
 // Walk time-of-day slot: keys + base label + clock range, shared with every
 // other page that shows or picks one (see time-slots.js's own header
 // comment). Deliberately NOT the careers/screening availability grids —
@@ -5052,7 +5052,7 @@ window.promptGenerateFriendsFamilyCode = async () => {
   try {
     const generateFriendsFamilyCode = httpsCallable(fns, 'generateFriendsFamilyCode');
     const res = await generateFriendsFamilyCode({ maxRedemptions, notes });
-    alert(`Code created: ${res.data.code}\n\n40% off travel services (overnight, drop-in, extra pet, medication), up to ${maxRedemptions} redemption${maxRedemptions === 1 ? '' : 's'}. Share it directly — it isn't emailed automatically.`);
+    alert(`Code created: ${res.data.code}\n\n25% off travel services (overnight, drop-in, extra pet, medication), up to ${maxRedemptions} redemption${maxRedemptions === 1 ? '' : 's'}. Share it directly — it isn't emailed automatically.`);
     loadReferralCodes(true);
   } catch (e) {
     alert(`Couldn't create the code: ${e.message}`);
@@ -6746,7 +6746,7 @@ window.changeStayVisit = async (overnightId, visitId, toSlot) => {
 };
 
 // Per-night walker override, the night counterpart to
-// visitWalkerSelectHTML. A covering walker earns WALKER_NIGHT_COVER_RATE
+// visitWalkerSelectHTML. A covering walker earns nightCoverRate
 // for the night (walker-pricing.js); the included check-in stays a visit
 // of its own with its own walker.
 function nightWalkerSelectHTML(o, date, walkers) {
@@ -8661,7 +8661,7 @@ function computeDropInVisitTotal(extraPet, medication) {
   const info = SERVICE_PRICES['drop-in-visit'];
   const days = Object.keys(_reviewVisitSchedule).length || 1;
   const totalVisits = Object.values(_reviewVisitSchedule).reduce((a, entry) => a + (Number(entry.count) || 0), 0);
-  const serviceTotal = info.price * totalVisits;
+  const serviceTotal = servicePriceAt('drop-in-visit', _reviewRequestedAt) * totalVisits;
   const extraPetTotal = extraPet ? EXTRA_PET_FEE * days : 0;
   const medicationTotal = medication ? MEDICATION_FEE * days : 0;
   const breakdown = [
@@ -8673,7 +8673,7 @@ function computeDropInVisitTotal(extraPet, medication) {
 }
 
 // ── Overnight-stay Visit Schedule (SCHEDULING ONLY — never pricing) ────────
-// A true overnight stay is a flat $115/night to the member and $65/night to
+// A true overnight stay is a flat $140/night to the member and $85/night to
 // the walker (a composite that already bakes in one mid-day check-in — see
 // WALKER_RATES.overnight's comment in walker-pricing.js). This grid exists
 // so a walker's actual per-night visit plan can be tracked and adjusted
@@ -8916,7 +8916,7 @@ function addOnDropInList() {
 // drop-ins, as one total/breakdown — the single place both review modals
 // and confirmRequestDates combine the two, before any discount is applied.
 function withAddOnDropIns(raw) {
-  const addOn = calculateAddOnDropInTotal({ addOnDropIns: addOnDropInList() });
+  const addOn = calculateAddOnDropInTotal({ addOnDropIns: addOnDropInList(), requestedAt: _reviewRequestedAt });
   if (!addOn.total) return raw;
   return { ...raw, total: raw.total + addOn.total, breakdown: [...raw.breakdown, ...addOn.breakdown] };
 }
@@ -8925,6 +8925,7 @@ function withAddOnDropIns(raw) {
 // 0 for a request submitted before the rate started. Added AFTER any
 // Friends & Family discount (withHolidaySurcharge), never discounted.
 let _reviewHolidayEligible = false;
+let _reviewRequestedAt = null; // the date to price the open request by: when it came in, or a founding client's locked rates (priceDateFor)
 function reviewHolidaySurcharge(service, startDate, endDate) {
   const key = resolveServiceKey(service);
   return calculateHolidaySurcharge({
@@ -8932,6 +8933,7 @@ function reviewHolidaySurcharge(service, startDate, endDate) {
     dropInSchedule: key === 'drop-in-visit' ? _reviewVisitSchedule : null,
     addOnDropIns: key === 'overnight-stay' ? addOnDropInList() : null,
     eligible: _reviewHolidayEligible,
+    requestedAt: _reviewRequestedAt,
   });
 }
 
@@ -9010,6 +9012,7 @@ function renderServiceRequestReview(item) {
   _reviewOvernightVisitSchedule = seedIncludedDropInsFromRequest(item);
   _reviewAddOnDropIns = seedAddOnDropInsFromRequest(item);
   _reviewHolidayEligible = isHolidayRateRequest(item.createdAt);
+  _reviewRequestedAt = priceDateFor(allMembers.find(m => m.id === item.memberId), item.createdAt || null);
   _reviewItemVisitsPerDay = parseInt(item.visitsPerDay, 10) || 1;
   _reviewItemVisitSchedule = {};
   (item.visitSchedule || []).forEach(({ date, visits, slots }) => {
@@ -9263,7 +9266,7 @@ window.reviewRecalcService = () => {
     total = computeAndRenderDropInPricing(extraPet, medication, travelDiscountPercent);
   } else {
     let raw = calculateServiceTotal({
-      serviceKey: service, startDate, endDate, extraPet, medication,
+      serviceKey: service, startDate, endDate, extraPet, medication, requestedAt: _reviewRequestedAt,
     });
     if (isOvernightStay) {
       syncOvernightVisitScheduleRows(); // scheduling only — never priced
@@ -9297,6 +9300,7 @@ function renderOvernightReview(item) {
   _reviewOvernightVisitSchedule = seedIncludedDropInsFromRequest(item);
   _reviewAddOnDropIns = seedAddOnDropInsFromRequest(item);
   _reviewHolidayEligible = isHolidayRateRequest(item.createdAt);
+  _reviewRequestedAt = priceDateFor(allMembers.find(m => m.id === item.memberId), item.createdAt || null);
   _reviewItemVisitsPerDay = parseInt(item.visitsPerDay, 10) || 1;
   _reviewItemVisitSchedule = {};
   (item.visitSchedule || []).forEach(({ date, visits, slots }) => {
@@ -9392,7 +9396,7 @@ window.reviewRecalcOvernight = () => {
     // for why it has to stay entirely outside this pricing path.
     syncAddOnDropInRows();
     const raw = withAddOnDropIns(
-      calculateServiceTotal({ serviceKey: service, startDate, endDate, extraPet, medication }),
+      calculateServiceTotal({ serviceKey: service, startDate, endDate, extraPet, medication, requestedAt: _reviewRequestedAt }),
     );
     const applied = withHolidaySurcharge(travelDiscountPercent > 0
       ? applyTravelDiscount(raw.total, raw.breakdown, travelDiscountPercent)
@@ -9579,7 +9583,7 @@ window.confirmRequestDates = async (submissionId, item) => {
         // the per-day schedule, not a flat days x rate estimate.
         const r = isCheckin
           ? computeDropInVisitTotal(extraPet, medication)
-          : withAddOnDropIns(calculateServiceTotal({ serviceKey: service, startDate: startDateStr, endDate: endDateStr, extraPet, medication }));
+          : withAddOnDropIns(calculateServiceTotal({ serviceKey: service, startDate: startDateStr, endDate: endDateStr, extraPet, medication, requestedAt: _reviewRequestedAt }));
         const applied = withHolidaySurcharge(travelDiscountPercent > 0 ? applyTravelDiscount(r.total, r.breakdown, travelDiscountPercent) : r,
           reviewHolidaySurcharge(service, startDateStr, endDateStr));
         amountInDollars = applied.total; unitCount = isCheckin ? r.totalVisits : r.unitCount;
@@ -9612,7 +9616,7 @@ window.confirmRequestDates = async (submissionId, item) => {
         travelDiscountPercentApplied = travelDiscountApplied ? travelDiscountPercent : 0;
       }
     } else {
-      let r = calculateServiceTotal({ serviceKey: service, startDate: startDateStr, endDate: endDateStr, extraPet, medication });
+      let r = calculateServiceTotal({ serviceKey: service, startDate: startDateStr, endDate: endDateStr, extraPet, medication, requestedAt: _reviewRequestedAt });
       if (isOvernightStay) r = withAddOnDropIns(r);
       // This same branch also handles a plain walk/extended-walk booked
       // through service_request — Friends & Family must never discount

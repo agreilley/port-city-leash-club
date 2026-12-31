@@ -53,9 +53,50 @@ export const SERVICE_PRICES = {
   'extended-walk':  { name: 'Extended Walk',  price: STANDARD_WALK_PRICE + WALK_EXTENSION_PRICE, unit: 'walk',  minutes: 45, travelDiscountEligible: false },
   'member-walk':          { name: 'Member Walk',          price: MEMBER_WALK_RATE,                        unit: 'walk', minutes: 30, travelDiscountEligible: false },
   'member-extended-walk': { name: 'Member Extended Walk', price: MEMBER_WALK_RATE + WALK_EXTENSION_PRICE, unit: 'walk', minutes: 45, travelDiscountEligible: false },
-  'drop-in-visit':  { name: 'Drop-In Visit',  price: 25,  unit: 'night', travelDiscountEligible: true },
-  'overnight-stay': { name: 'Overnight Stay', price: 115, unit: 'night', travelDiscountEligible: true },
+  'drop-in-visit':  { name: 'Drop-In Visit',  price: 27,  unit: 'night', travelDiscountEligible: true },
+  'overnight-stay': { name: 'Overnight Stay', price: 140, unit: 'night', travelDiscountEligible: true },
 };
+
+// 2027 prices: drop-ins $25 -> $27 and overnights $115 -> $140, for requests
+// submitted from this moment on. A request from before it keeps the price it
+// was quoted, whenever it's confirmed, and its walker keeps the matching pay
+// (walkerRatesFor, walker-pricing.js). Set to the launch time,
+// the afternoon of December 31, 2026.
+export const PRICES_2027_START_MS = Date.parse('2026-12-31T19:41:00Z');
+const PRICES_BEFORE_2027 = { 'drop-in-visit': 25, 'overnight-stay': 115 };
+
+// Firestore Timestamp (client, admin or plain object), Date, or date string
+// -> ms. NaN when there's nothing usable.
+export function timestampToMs(value) {
+  if (value == null) return NaN;
+  return typeof value.toMillis === 'function' ? value.toMillis()
+    : typeof value.seconds === 'number' ? value.seconds * 1000
+    : typeof value._seconds === 'number' ? value._seconds * 1000
+    : new Date(value).getTime();
+}
+
+// Price of one unit for a request submitted at requestedAt. No date (a page
+// showing today's prices, a request being filled in now) means today's price.
+export function servicePriceAt(serviceKey, requestedAt = null) {
+  const key = resolveServiceKey(serviceKey);
+  return timestampToMs(requestedAt) < PRICES_2027_START_MS && Object.hasOwn(PRICES_BEFORE_2027, key)
+    ? PRICES_BEFORE_2027[key]
+    : SERVICE_PRICES[key]?.price;
+}
+
+// A founding client's rates can be locked at the pre-2027 prices:
+// members/{id}.ratesLockedThrough ('YYYY-MM-DD', admin-only) covers every
+// request made through that day. Returns the date to price a request by, to
+// pass as requestedAt. Only the client's price is locked. Walker pay always
+// follows the real request date (walkerRatesFor).
+export const LOCKED_PRICE_DATE_MS = PRICES_2027_START_MS - 1;
+export function ratesLockedFor(member, requestedAt = null) {
+  const at = requestedAt == null ? Date.now() : timestampToMs(requestedAt);
+  return at >= PRICES_2027_START_MS && at <= Date.parse(`${member?.ratesLockedThrough}T23:59:59-05:00`);
+}
+export function priceDateFor(member, requestedAt = null) {
+  return ratesLockedFor(member, requestedAt) ? LOCKED_PRICE_DATE_MS : requestedAt;
+}
 
 // Fail loudly at module load, not silently at charge time. Runs the moment
 // this module is first evaluated — client-side, that's every admin/dashboard.html
@@ -220,14 +261,14 @@ export function calculateGiftPackageOrder(items, { promotion = null } = {}) {
 // Every walk type draws on a walk package, and a 45-minute walk still pays its
 // upcharge. A member's walk is covered at their lower rate. Returns null for
 // anything a package can't pay for.
-export function giftPackageVisitValue(bookingServiceKey) {
+export function giftPackageVisitValue(bookingServiceKey, requestedAt = null) {
   const key = resolveServiceKey(bookingServiceKey);
   const walkKeys = { 'standard-walk': 0, 'member-walk': 0, 'extended-walk': WALK_EXTENSION_PRICE, 'member-extended-walk': WALK_EXTENSION_PRICE };
   if (Object.hasOwn(walkKeys, key)) {
     return { packageKey: 'standard-walk', dollars: SERVICE_PRICES[key].price - walkKeys[key] };
   }
   if (key === 'drop-in-visit' || key === 'overnight-stay') {
-    return { packageKey: key, dollars: SERVICE_PRICES[key].price };
+    return { packageKey: key, dollars: servicePriceAt(key, requestedAt) };
   }
   return null;
 }
@@ -280,6 +321,7 @@ export function calculateServiceTotal({
   visitsPerDay = 1,
   extraPet = false,
   medication = false,
+  requestedAt = null,
 } = {}) {
   const key = resolveServiceKey(serviceKey);
   const info = SERVICE_PRICES[key];
@@ -306,7 +348,7 @@ export function calculateServiceTotal({
     ? (isDropIn && hasFullRange ? exclusiveDays + 1 : exclusiveDays)
     : 1;
   const unitCount = isNightService ? (isDropIn ? days * Math.max(visitsPerDay, 1) : days) : 1;
-  const serviceTotal = info.price * unitCount;
+  const serviceTotal = servicePriceAt(key, requestedAt) * unitCount;
 
   const hasExtraPet = isNightService && extraPet;
   const hasMedication = isNightService && medication;
@@ -339,11 +381,11 @@ export function calculateWalkExtensionTotal(walkCount) {
 // function stays as-is; this is the same math made reusable for the
 // request forms' own live estimate, so a schedule-aware total exists in
 // exactly one place going forward instead of being reimplemented per form.
-export function calculateDropInScheduleTotal({ schedule, extraPet = false, medication = false } = {}) {
+export function calculateDropInScheduleTotal({ schedule, extraPet = false, medication = false, requestedAt = null } = {}) {
   const info = SERVICE_PRICES['drop-in-visit'];
   const days = Object.keys(schedule || {}).length;
   const totalVisits = Object.values(schedule || {}).reduce((a, c) => a + (Number(c) || 0), 0);
-  const serviceTotal = info.price * totalVisits;
+  const serviceTotal = servicePriceAt('drop-in-visit', requestedAt) * totalVisits;
   const extraPetTotal = extraPet ? EXTRA_PET_FEE * days : 0;
   const medicationTotal = medication ? MEDICATION_FEE * days : 0;
   const breakdown = [
@@ -362,13 +404,13 @@ export function calculateDropInScheduleTotal({ schedule, extraPet = false, medic
 // already charges those (decided 2026-09-24). addOnDropIns is [{date, visits}];
 // zero-visit days are ignored. Breakdown labels are distinct from the
 // overnight's own add-on lines so the two can be listed side by side.
-export function calculateAddOnDropInTotal({ addOnDropIns } = {}) {
+export function calculateAddOnDropInTotal({ addOnDropIns, requestedAt = null } = {}) {
   const schedule = {};
   (addOnDropIns || []).forEach((d) => {
     const visits = Number(d?.visits) || 0;
     if (d?.date && visits > 0) schedule[d.date] = visits;
   });
-  const r = calculateDropInScheduleTotal({ schedule });
+  const r = calculateDropInScheduleTotal({ schedule, requestedAt });
   if (!r.totalVisits) return { total: 0, breakdown: [], days: 0, totalVisits: 0 };
   const label = `Extra ${SERVICE_PRICES['drop-in-visit'].name} (${r.totalVisits} visit${r.totalVisits === 1 ? '' : 's'})`;
   return { ...r, breakdown: r.breakdown.map((b) => ({ ...b, label })) };
@@ -453,7 +495,7 @@ function dateStrsBetween(startStr, endStr, inclusiveEnd) {
 //  - eligible: false (a request from before the start) prices at 0.
 // Walks and unknown services always return 0.
 export function calculateHolidaySurcharge({
-  serviceKey, startDate, endDate, dropInSchedule = null, visitsPerDay = 1, addOnDropIns = null, eligible = true,
+  serviceKey, startDate, endDate, dropInSchedule = null, visitsPerDay = 1, addOnDropIns = null, eligible = true, requestedAt = null,
 } = {}) {
   const none = { total: 0, breakdown: [], dates: [], nights: 0, visits: 0, percent: HOLIDAY_RATE_PERCENT };
   const key = resolveServiceKey(serviceKey);
@@ -466,7 +508,7 @@ export function calculateHolidaySurcharge({
   if (!dates.length) return none;
   const holiday = new Set(dates);
   const bump = (price) => Math.round(price * HOLIDAY_RATE_PERCENT) / 100;
-  const dropInBump = bump(SERVICE_PRICES['drop-in-visit'].price);
+  const dropInBump = bump(servicePriceAt('drop-in-visit', requestedAt));
 
   let nights = 0;
   let visits = 0;
@@ -482,7 +524,7 @@ export function calculateHolidaySurcharge({
     visits = dates.length * Math.max(Number(visitsPerDay) || 1, 1);
   }
 
-  const total = Math.round((nights * bump(SERVICE_PRICES['overnight-stay'].price) + visits * dropInBump) * 100) / 100;
+  const total = Math.round((nights * bump(servicePriceAt('overnight-stay', requestedAt)) + visits * dropInBump) * 100) / 100;
   if (!total) return { ...none, dates };
   const parts = [
     ...(nights ? [`${nights} night${nights === 1 ? '' : 's'}`] : []),
